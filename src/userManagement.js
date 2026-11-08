@@ -1,9 +1,9 @@
-import { supabase } from './supabaseClient.js';
+import { supabase, supabaseUrl, supabaseAnonKey } from './supabaseClient.js';
 import { requireAuth, logout } from './auth.js';
 import { createClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const SUPABASE_URL = supabaseUrl;
+const SUPABASE_ANON_KEY = supabaseAnonKey;
 
 // Klien khusus untuk mendaftarkan user baru TANPA merusak sesi admin yang sedang login
 const adminAuthClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
