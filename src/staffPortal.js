@@ -156,8 +156,9 @@ function setupSearchBars() {
 window.globalDataCache = null;
 window.getGlobalData = async function(forceRefresh = false) {
     if (window.globalDataCache && !forceRefresh) return window.globalDataCache;
-    // We only select the columns needed for Overview, Ships, and AI
-    const data = await fetchAllRows('penerimaan_kapal', 'id, nama_file, nomor_kontainer, status_inspeksi, tanggal_inspeksi, created_at, supplier, nama_material, satuan, jumlah_data, jumlah_kemasan, satuan_kemasan, foto_inspeksi, keterangan');
+    // We only select lightweight metadata columns needed for Overview, Ships, and Sampling.
+    // Heavy columns like foto_inspeksi and keterangan are fetched on-demand when opening a specific container.
+    const data = await fetchAllRows('penerimaan_kapal', 'id, nama_file, nomor_kontainer, status_inspeksi, tanggal_inspeksi, created_at, supplier, nama_material, satuan, jumlah_data');
     window.globalDataCache = data;
     return window.globalDataCache;
 };
@@ -289,6 +290,7 @@ function setupNavigation() {
             if (appBarTitle && ttitle) appBarTitle.textContent = ttitle;
             if (tid === 'tab-armada' && !document.querySelector('.ship-card')) loadShips();
             if (tid === 'tab-sampling') loadSampling();
+            if (tid === 'tab-users') loadUsersMobile();
             
             if (btnSearchMain) {
                 const btnUpload = document.getElementById('btn-upload-excel');
@@ -1610,7 +1612,7 @@ window.openBulkInspection = function() {
 
 // ── MANAJEMEN AKUN (MOBILE ADMIN ONLY) ──
 function initUserManagementMobile() {
-    loadUsersMobile();
+    // Users are loaded on-demand when the 'tab-users' tab is clicked
     
     document.getElementById('btn-add-user-mobile')?.addEventListener('click', () => {
         openMobileModal(`
