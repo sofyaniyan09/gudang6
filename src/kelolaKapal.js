@@ -1,7 +1,6 @@
 import { supabase } from './supabaseClient.js';
 import { requireAuth, logout } from './auth.js';
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
+// ExcelJS and file-saver are lazy-loaded dynamically when exporting Excel
 let currentFile = null;
 let currentCleanFileName = null;
 let currentContainer = null;
@@ -14,40 +13,46 @@ function parseLocalDate(dateString) {
     return new Date(cleanStr);
 }
 
-// Helper: Fetch ALL rows from Supabase (bypasses 1000-row default limit)
+// Helper: Fetch ALL rows from Supabase (Optimized with parallel batching)
 async function fetchAllRows(table, selectColumns, filters = {}) {
     const PAGE_SIZE = 1000;
-    let allData = [];
-    let from = 0;
-    let hasMore = true;
-
-    while (hasMore) {
-        let query = supabase.from(table)
-            .select(selectColumns)
-            .order('id', { ascending: true })
-            .range(from, from + PAGE_SIZE - 1);
-        
-        // Apply filters
-        for (const [key, value] of Object.entries(filters)) {
-            if (value === null) {
-                query = query.not(key, 'is', null);
-            } else {
-                query = query.eq(key, value);
-            }
-        }
-
-        const { data, error } = await query;
-        if (error) throw error;
-
-        if (data && data.length > 0) {
-            allData = allData.concat(data);
-            from += PAGE_SIZE;
-            // If we got fewer than PAGE_SIZE, we've reached the end
-            if (data.length < PAGE_SIZE) {
-                hasMore = false;
-            }
+    let query = supabase.from(table)
+        .select(selectColumns, { count: 'exact' })
+        .order('id', { ascending: true })
+        .range(0, PAGE_SIZE - 1);
+    
+    // Apply filters
+    for (const [key, value] of Object.entries(filters)) {
+        if (value === null) {
+            query = query.not(key, 'is', null);
         } else {
-            hasMore = false;
+            query = query.eq(key, value);
+        }
+    }
+
+    const { data: firstBatch, error, count } = await query;
+    if (error) throw error;
+
+    let allData = firstBatch || [];
+    if (count && count > PAGE_SIZE) {
+        const promises = [];
+        for (let from = PAGE_SIZE; from < count; from += PAGE_SIZE) {
+            let pQuery = supabase.from(table)
+                .select(selectColumns)
+                .order('id', { ascending: true })
+                .range(from, from + PAGE_SIZE - 1);
+            for (const [key, value] of Object.entries(filters)) {
+                if (value === null) {
+                    pQuery = pQuery.not(key, 'is', null);
+                } else {
+                    pQuery = pQuery.eq(key, value);
+                }
+            }
+            promises.push(pQuery);
+        }
+        const results = await Promise.all(promises);
+        for (const res of results) {
+            if (res.data) allData = allData.concat(res.data);
         }
     }
 
@@ -727,6 +732,12 @@ async function exportToExcel(containerId, containerData, buttonElement = null) {
             btn.innerHTML = `<span class="material-symbols-outlined animate-spin text-[18px]">sync</span> Memproses Excel...`;
             btn.disabled = true;
         }
+
+        const [{ default: ExcelJSMod }, { saveAs }] = await Promise.all([
+            import('exceljs'),
+            import('file-saver')
+        ]);
+        const ExcelJS = ExcelJSMod || window.ExcelJS;
 
         const workbook = new ExcelJS.Workbook();
         const sheet = workbook.addWorksheet('Detail Kontainer');

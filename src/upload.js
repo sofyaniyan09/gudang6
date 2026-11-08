@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+// XLSX is dynamically imported on demand when user selects a file to upload
 import { supabase } from './supabaseClient.js';
 
 
@@ -30,15 +30,17 @@ function initUpload() {
             uploadBtn.disabled = true;
 
             try {
+                // Dynamically import xlsx only when file is actually selected
+                const XLSX = window.XLSX || (await import('xlsx'));
                 const data = new Uint8Array(await file.arrayBuffer());
-                const workbook = window.XLSX ? window.XLSX.read(data, { type: 'array' }) : XLSX.read(data, { type: 'array' });
+                const workbook = XLSX.read(data, { type: 'array' });
                 const rawJsonData = [];
                 let headerRowIndex = -1;
                 
                 for (const sheetName of workbook.SheetNames) {
                     const worksheet = workbook.Sheets[sheetName];
                     
-                    const xlsx = window.XLSX || XLSX;
+                    const xlsx = XLSX;
                     // Fill merged cells with the value from the top-left cell
                     if (worksheet['!merges']) {
                         worksheet['!merges'].forEach(range => {

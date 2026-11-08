@@ -20,6 +20,8 @@ function parseLocalDate(dateString) {
 }
 
 let realtimeChannel = null;
+let realtimeDebounceTimer = null;
+
 function setupRealtimeSubscription() {
     if (realtimeChannel) {
         supabase.removeChannel(realtimeChannel);
@@ -28,8 +30,12 @@ function setupRealtimeSubscription() {
         .on(
             'postgres_changes',
             { event: '*', schema: 'public', table: 'penerimaan_kapal' },
-            (payload) => {
-                loadOngoingUpdates();
+            () => {
+                // Debounce realtime updates to avoid UI freezing during rapid database writes
+                if (realtimeDebounceTimer) clearTimeout(realtimeDebounceTimer);
+                realtimeDebounceTimer = setTimeout(() => {
+                    loadOngoingUpdates();
+                }, 1500);
             }
         )
         .subscribe();
@@ -42,31 +48,40 @@ async function loadOngoingUpdates() {
     let allData = [];
 
     try {
-    let hasMore = true;
-    let from = 0;
-    const limit = 1000;
-
-    while (hasMore) {
-        const { data, error } = await supabase
+        const limit = 1000;
+        // Fetch first batch and total count simultaneously
+        const { data: firstBatch, error, count } = await supabase
             .from('penerimaan_kapal')
-            .select('nama_file, nomor_kontainer, status_inspeksi, tanggal_inspeksi, created_at')
-            .range(from, from + limit - 1);
+            .select('nama_file, nomor_kontainer, status_inspeksi, tanggal_inspeksi, created_at', { count: 'exact' })
+            .range(0, limit - 1);
 
         if (error) {
             listContainer.innerHTML = `<div class="p-4 text-center text-error">Gagal memuat data: ${error.message || error.code || 'Unknown'}</div>`;
             return;
         }
 
-
-        if (data && data.length > 0) {
-            allData = allData.concat(data);
-            from += limit;
-            if (data.length < limit) hasMore = false;
-        } else {
-            hasMore = false;
+        if (firstBatch && firstBatch.length > 0) {
+            allData = allData.concat(firstBatch);
         }
-    }
 
+        // If there are more rows beyond the first 1000, fetch remaining in parallel
+        if (count && count > limit) {
+            const promises = [];
+            for (let from = limit; from < count; from += limit) {
+                promises.push(
+                    supabase
+                        .from('penerimaan_kapal')
+                        .select('nama_file, nomor_kontainer, status_inspeksi, tanggal_inspeksi, created_at')
+                        .range(from, from + limit - 1)
+                );
+            }
+            const results = await Promise.all(promises);
+            for (const res of results) {
+                if (res.data) {
+                    allData = allData.concat(res.data);
+                }
+            }
+        }
     } catch (err) {
         listContainer.innerHTML = `<div class="p-4 text-center text-error">Gagal memuat data: ${err && err.message ? err.message : String(err)}</div>`;
         return;

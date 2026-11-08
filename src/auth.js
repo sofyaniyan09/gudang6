@@ -1,53 +1,88 @@
 import { supabase } from './supabaseClient.js';
 
+let inFlightAuth = null;
+let cachedAuthUser = null;
+let inFlightStaffAuth = null;
+let cachedStaffAuth = null;
+
 /**
  * Memastikan pengguna memiliki sesi (sudah login) sebelum melihat halaman.
  * Panggil fungsi ini di awal file javascript halaman Dashboard dsb.
  */
 export async function requireAuth(allowedRole = null) {
-    // Gunakan getUser() alih-alih getSession() agar memvalidasi langsung ke server Supabase
-    const { data, error } = await supabase.auth.getUser();
-
-    if (error || !data || !data.user) {
-        // Arahkan kembali ke halaman login jika tidak valid (termasuk jika sesi dihapus admin)
-        window.location.replace('/index.html');
-        return null;
+    if (cachedAuthUser && (!allowedRole || cachedAuthUser._role === allowedRole)) {
+        return cachedAuthUser;
+    }
+    if (inFlightAuth) {
+        return inFlightAuth;
     }
 
-    if (allowedRole) {
-        const { data: profile } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', data.user.id)
-            .maybeSingle();
+    inFlightAuth = (async () => {
+        try {
+            // Gunakan getUser() alih-alih getSession() agar memvalidasi langsung ke server Supabase
+            const { data, error } = await supabase.auth.getUser();
 
-        if (profile?.role !== allowedRole) {
-            // Jika role tidak sesuai, paksa logout dan lemparkan ke index.html
-            const provider = data.user.app_metadata?.provider;
-            await supabase.auth.signOut();
-
-            if (provider === 'google') {
-                window.location.replace('/index.html?error=unlinked_google');
-            } else {
-                window.location.replace('/index.html?error=unauthorized');
+            if (error || !data || !data.user) {
+                // Arahkan kembali ke halaman login jika tidak valid (termasuk jika sesi dihapus admin)
+                window.location.replace('/index.html');
+                return null;
             }
-            return null;
-        }
-        
-        // Simpan profil ke localStorage agar fitur AI bisa cek peran
-        if (profile) {
-            localStorage.setItem('userProfile', JSON.stringify(profile));
-            window.dispatchEvent(new Event('app:profileLoaded'));
-        }
-        
-        // Auto-redirect Admin to Staff Portal on Mobile
-        if (profile?.role === 'admin' && window.innerWidth <= 768 && !window.location.pathname.includes('staff.html')) {
-            window.location.replace('/staff.html');
-            return null;
-        }
-    }
 
-    return data.user;
+            if (allowedRole) {
+                // Optimasi: gunakan cache localStorage jika ada untuk mempercepat verifikasi profil
+                const cachedProfileStr = localStorage.getItem('userProfile');
+                let profile = null;
+                if (cachedProfileStr) {
+                    try {
+                        const parsed = JSON.parse(cachedProfileStr);
+                        if (parsed && parsed.id === data.user.id) profile = parsed;
+                    } catch (e) {}
+                }
+
+                if (!profile) {
+                    const { data: dbProfile } = await supabase
+                        .from('profiles')
+                        .select('*')
+                        .eq('id', data.user.id)
+                        .maybeSingle();
+                    profile = dbProfile;
+                }
+
+                if (profile?.role !== allowedRole) {
+                    // Jika role tidak sesuai, paksa logout dan lemparkan ke index.html
+                    const provider = data.user.app_metadata?.provider;
+                    await supabase.auth.signOut();
+
+                    if (provider === 'google') {
+                        window.location.replace('/index.html?error=unlinked_google');
+                    } else {
+                        window.location.replace('/index.html?error=unauthorized');
+                    }
+                    return null;
+                }
+                
+                // Simpan profil ke localStorage agar fitur AI bisa cek peran
+                if (profile) {
+                    localStorage.setItem('userProfile', JSON.stringify(profile));
+                    window.dispatchEvent(new Event('app:profileLoaded'));
+                    data.user._role = profile.role;
+                }
+                
+                // Auto-redirect Admin to Staff Portal on Mobile
+                if (profile?.role === 'admin' && window.innerWidth <= 768 && !window.location.pathname.includes('staff.html')) {
+                    window.location.replace('/staff.html');
+                    return null;
+                }
+            }
+
+            cachedAuthUser = data.user;
+            return data.user;
+        } finally {
+            inFlightAuth = null;
+        }
+    })();
+
+    return inFlightAuth;
 }
 
 /**
@@ -55,40 +90,64 @@ export async function requireAuth(allowedRole = null) {
  * Panggil fungsi ini di awal file javascript halaman Staff Portal dsb.
  */
 export async function requireStaffAuth() {
-    const { data, error } = await supabase.auth.getUser();
+    if (cachedStaffAuth) return cachedStaffAuth;
+    if (inFlightStaffAuth) return inFlightStaffAuth;
 
-    if (error || !data || !data.user) {
-        window.location.replace('/index.html');
-        return null;
-    }
+    inFlightStaffAuth = (async () => {
+        try {
+            const { data, error } = await supabase.auth.getUser();
 
-    const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', data.user.id)
-        .maybeSingle();
+            if (error || !data || !data.user) {
+                window.location.replace('/index.html');
+                return null;
+            }
 
-    const role = profile?.role?.toLowerCase();
+            const cachedProfileStr = localStorage.getItem('userProfile');
+            let profile = null;
+            if (cachedProfileStr) {
+                try {
+                    const parsed = JSON.parse(cachedProfileStr);
+                    if (parsed && parsed.id === data.user.id) profile = parsed;
+                } catch (e) {}
+            }
 
-    if (!profile || (role !== 'staff' && role !== 'staf' && role !== 'admin')) {
-        const provider = data.user.app_metadata?.provider;
-        await supabase.auth.signOut();
+            if (!profile) {
+                const { data: dbProfile } = await supabase
+                    .from('profiles')
+                    .select('*')
+                    .eq('id', data.user.id)
+                    .maybeSingle();
+                profile = dbProfile;
+            }
 
-        if (provider === 'google') {
-            window.location.replace('/index.html?error=unlinked_google');
-        } else {
-            window.location.replace('/index.html?error=unauthorized');
+            const role = profile?.role?.toLowerCase();
+
+            if (!profile || (role !== 'staff' && role !== 'staf' && role !== 'admin')) {
+                const provider = data.user.app_metadata?.provider;
+                await supabase.auth.signOut();
+
+                if (provider === 'google') {
+                    window.location.replace('/index.html?error=unlinked_google');
+                } else {
+                    window.location.replace('/index.html?error=unauthorized');
+                }
+                return null;
+            }
+
+            // Simpan profil ke localStorage agar fitur AI bisa cek peran
+            if (profile) {
+                localStorage.setItem('userProfile', JSON.stringify(profile));
+                window.dispatchEvent(new Event('app:profileLoaded'));
+            }
+
+            cachedStaffAuth = { user: data.user, profile };
+            return cachedStaffAuth;
+        } finally {
+            inFlightStaffAuth = null;
         }
-        return null;
-    }
+    })();
 
-    // Simpan profil ke localStorage agar fitur AI bisa cek peran
-    if (profile) {
-        localStorage.setItem('userProfile', JSON.stringify(profile));
-        window.dispatchEvent(new Event('app:profileLoaded'));
-    }
-
-    return { user: data.user, profile };
+    return inFlightStaffAuth;
 }
 
 /**
