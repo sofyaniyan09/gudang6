@@ -1,54 +1,51 @@
 import { supabase } from './supabaseClient.js';
 import { requireAuth, logout } from './auth.js';
+import {
+    escapeHtml,
+    parseLocalDate,
+    debounce,
+    fetchShipsSummary,
+    fetchContainersByShip
+} from './utils.js';
 // ExcelJS and file-saver are lazy-loaded dynamically when exporting Excel
 let currentFile = null;
 let currentCleanFileName = null;
 let currentContainer = null;
-let allFileData = []; 
+let allFileData = [];
 
-
-function parseLocalDate(dateString) {
-    if (!dateString) return null;
-    const cleanStr = dateString.replace(/(Z|\+00:00|\+00)$/i, '');
-    return new Date(cleanStr);
-}
-
-// Helper: Fetch ALL rows from Supabase (Optimized with parallel batching)
-async function fetchAllRows(table, selectColumns, filters = {}) {
+// Helper: Fetch rows for a single container (with 'Tanpa Kontainer' null/empty support)
+async function fetchContainerItems(namaFile, containerId, selectColumns = '*') {
     const PAGE_SIZE = 1000;
-    let query = supabase.from(table)
-        .select(selectColumns, { count: 'exact' })
-        .order('id', { ascending: true })
-        .range(0, PAGE_SIZE - 1);
-    
-    // Apply filters
-    for (const [key, value] of Object.entries(filters)) {
-        if (value === null) {
-            query = query.not(key, 'is', null);
+    const applyContainerFilter = (q) => {
+        let filtered = q.eq('nama_file', namaFile);
+        if (containerId === 'Tanpa Kontainer') {
+            filtered = filtered.or('nomor_kontainer.is.null,nomor_kontainer.eq.,nomor_kontainer.eq. ');
         } else {
-            query = query.eq(key, value);
+            filtered = filtered.eq('nomor_kontainer', containerId);
         }
-    }
+        return filtered;
+    };
 
-    const { data: firstBatch, error, count } = await query;
+    const { data: firstBatch, error, count } = await applyContainerFilter(
+        supabase.from('penerimaan_kapal')
+            .select(selectColumns, { count: 'exact' })
+            .order('id', { ascending: true })
+            .range(0, PAGE_SIZE - 1)
+    );
     if (error) throw error;
 
     let allData = firstBatch || [];
     if (count && count > PAGE_SIZE) {
         const promises = [];
         for (let from = PAGE_SIZE; from < count; from += PAGE_SIZE) {
-            let pQuery = supabase.from(table)
-                .select(selectColumns)
-                .order('id', { ascending: true })
-                .range(from, from + PAGE_SIZE - 1);
-            for (const [key, value] of Object.entries(filters)) {
-                if (value === null) {
-                    pQuery = pQuery.not(key, 'is', null);
-                } else {
-                    pQuery = pQuery.eq(key, value);
-                }
-            }
-            promises.push(pQuery);
+            promises.push(
+                applyContainerFilter(
+                    supabase.from('penerimaan_kapal')
+                        .select(selectColumns)
+                        .order('id', { ascending: true })
+                        .range(from, from + PAGE_SIZE - 1)
+                )
+            );
         }
         const results = await Promise.all(promises);
         for (const res of results) {
@@ -74,10 +71,10 @@ function updatePageTitle(mode) {
         htmlContent = 'Kelola Data Kapal';
         textContent = 'Kelola Data Kapal';
     } else if (mode === 'containers') {
-        htmlContent = `<span class="text-primary">${currentCleanFileName}</span>`;
+        htmlContent = `<span class="text-primary">${escapeHtml(currentCleanFileName)}</span>`;
         textContent = currentCleanFileName;
     } else if (mode === 'items') {
-        htmlContent = `<span class="text-primary">${currentCleanFileName}</span> <span class="text-on-surface-variant mx-2">/</span> <span>${currentContainer}</span>`;
+        htmlContent = `<span class="text-primary">${escapeHtml(currentCleanFileName)}</span> <span class="text-on-surface-variant mx-2">/</span> <span>${escapeHtml(currentContainer)}</span>`;
         textContent = `${currentCleanFileName} / ${currentContainer}`;
     }
     
@@ -179,7 +176,8 @@ async function initKelolaKapal() {
 
     // Fitur Search Global dari Appbar (Auto-Minimize & Auto-Expand)
     const appbarSearchInput = document.getElementById('appbar-search-input');
-    if (appbarSearchInput) {
+    if (appbarSearchInput && !appbarSearchInput.dataset.searchBound) {
+        appbarSearchInput.dataset.searchBound = 'true';
         const updateSearchStyle = () => {
             if (document.activeElement === appbarSearchInput || appbarSearchInput.value) {
                 appbarSearchInput.classList.remove('w-9', 'bg-transparent', 'border-transparent', 'hover:bg-surface-container-high/50');
@@ -192,41 +190,36 @@ async function initKelolaKapal() {
             }
         };
 
-        // Initialize style
         updateSearchStyle();
+
+        const filterActiveTable = debounce((keyword) => {
+            const viewFilesEl = document.getElementById('ship-table-body')?.closest('.glass-panel');
+            const viewContainersEl = document.getElementById('view-containers');
+            const viewItemsEl = document.getElementById('view-items');
+
+            let activeTableBody = null;
+            if (viewItemsEl && !viewItemsEl.classList.contains('hidden')) {
+                activeTableBody = document.getElementById('table-body');
+            } else if (viewContainersEl && !viewContainersEl.classList.contains('hidden')) {
+                activeTableBody = document.getElementById('container-table-body');
+            } else if (viewFilesEl && !viewFilesEl.classList.contains('hidden')) {
+                activeTableBody = document.getElementById('ship-table-body');
+            }
+
+            if (activeTableBody) {
+                const rows = activeTableBody.querySelectorAll('tr');
+                rows.forEach(row => {
+                    const textContent = row.textContent.toLowerCase();
+                    row.style.display = textContent.includes(keyword) ? '' : 'none';
+                });
+            }
+        }, 180);
 
         appbarSearchInput.addEventListener('focus', updateSearchStyle);
         appbarSearchInput.addEventListener('blur', updateSearchStyle);
         appbarSearchInput.addEventListener('input', (e) => {
             updateSearchStyle();
-            const keyword = e.target.value.toLowerCase();
-            
-            // Tentukan view mana yang sedang aktif
-            const viewFiles = document.getElementById('ship-table-body')?.closest('.glass-panel');
-            const viewContainers = document.getElementById('view-containers');
-            const viewItems = document.getElementById('view-items');
-            
-            let activeTableBody = null;
-            
-            if (viewItems && !viewItems.classList.contains('hidden')) {
-                activeTableBody = document.getElementById('table-body');
-            } else if (viewContainers && !viewContainers.classList.contains('hidden')) {
-                activeTableBody = document.getElementById('container-table-body');
-            } else if (viewFiles && !viewFiles.classList.contains('hidden')) {
-                activeTableBody = document.getElementById('ship-table-body');
-            }
-            
-            if (activeTableBody) {
-                const rows = activeTableBody.querySelectorAll('tr');
-                rows.forEach(row => {
-                    const textContent = row.textContent.toLowerCase();
-                    if (textContent.includes(keyword)) {
-                        row.style.display = '';
-                    } else {
-                        row.style.display = 'none';
-                    }
-                });
-            }
+            filterActiveTable(e.target.value.toLowerCase());
         });
     }
     } catch (err) {
@@ -241,110 +234,92 @@ async function initKelolaKapal() {
 
 async function loadFiles() {
     const tableBody = document.getElementById('ship-table-body');
-    if(!tableBody) return;
+    if (!tableBody) return;
 
     try {
-    
-    // Ambil SEMUA nama file dari database - hanya kolom yang dibutuhkan
-    const data = await fetchAllRows('penerimaan_kapal', 'nama_file, created_at, nomor_kontainer, status_inspeksi', { nama_file: null });
+        const ships = await fetchShipsSummary(supabase);
 
-
-    if (!data || data.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="5" class="py-12 text-center text-on-surface-variant">Belum ada data kapal. Silakan Upload Excel Baru.</td></tr>`;
-        return;
-    }
-    // Ekstrak nama file unik dan info lainnya
-    const uniqueFilesMap = new Map();
-    
-    data.forEach(row => {
-        if (!uniqueFilesMap.has(row.nama_file)) {
-            uniqueFilesMap.set(row.nama_file, {
-                nama_file: row.nama_file,
-                count: 1,
-                date: new Date(row.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }),
-                containers: new Set([row.nomor_kontainer || 'Tanpa Kontainer']),
-                inspectedCount: (row.status_inspeksi && row.status_inspeksi !== 'Menunggu Inspeksi' && row.status_inspeksi !== '-') ? 1 : 0
-            });
-        } else {
-            const fileInfo = uniqueFilesMap.get(row.nama_file);
-            fileInfo.count++;
-            fileInfo.containers.add(row.nomor_kontainer || 'Tanpa Kontainer');
-            if (row.status_inspeksi && row.status_inspeksi !== 'Menunggu Inspeksi' && row.status_inspeksi !== '-') {
-                fileInfo.inspectedCount++;
-            }
+        if (!ships || ships.length === 0) {
+            tableBody.innerHTML = `<tr><td colspan="5" class="py-12 text-center text-on-surface-variant">Belum ada data kapal. Silakan Upload Excel Baru.</td></tr>`;
+            return;
         }
-    });
 
-    const uniqueFiles = Array.from(uniqueFilesMap.values());
+        const uniqueFiles = ships.map(row => ({
+            nama_file: row.nama_file,
+            count: Number(row.total_items) || 0,
+            containersCount: Number(row.total_containers) || 0,
+            inspectedCount: Number(row.inspected_items) || 0,
+            date: row.first_created_at
+                ? new Date(row.first_created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+                : '-'
+        }));
 
-    tableBody.innerHTML = '';
-    
-    uniqueFiles.forEach((fileInfo, index) => {
-        const containerCount = fileInfo.containers.size;
-        const progressPercent = fileInfo.count > 0 ? Math.round((fileInfo.inspectedCount / fileInfo.count) * 100) : 0;
-        
-        let progressHtml = `
-            <div class="flex flex-col gap-1.5 w-full max-w-[150px] mx-auto">
-                <div class="flex justify-center items-center text-[12px] font-bold">
-                    <span class="${progressPercent === 100 ? 'text-green-500' : (progressPercent > 0 ? 'text-orange-500' : 'text-gray-400')}">${progressPercent}%</span>
-                </div>
-                <div class="w-full bg-surface-variant h-1.5 rounded-full overflow-hidden">
-                    <div class="${progressPercent === 100 ? 'bg-green-500' : 'bg-orange-500'} h-full rounded-full transition-all duration-500" style="width: ${progressPercent}%"></div>
-                </div>
-            </div>`;
+        const rowsHtml = uniqueFiles.map((fileInfo, index) => {
+            const containerCount = fileInfo.containersCount;
+            const progressPercent = fileInfo.count > 0 ? Math.round((fileInfo.inspectedCount / fileInfo.count) * 100) : 0;
+            const cleanName = fileInfo.nama_file.replace('.xlsx', '').replace('.xls', '');
 
-        const tr = document.createElement('tr');
-        tr.className = "hover:bg-surface-container-low transition-colors group cursor-pointer";
-        tr.innerHTML = `
-            <td class="py-3 px-4 text-center">
-                <div class="flex items-center justify-center gap-3">
-                    <div class="w-10 h-10 rounded-lg bg-primary-container/20 flex items-center justify-center text-primary group-hover:scale-110 transition-transform shadow-sm flex-shrink-0">
-                        <span class="material-symbols-outlined text-[20px]">directions_boat</span>
+            const progressHtml = `
+                <div class="flex flex-col gap-1.5 w-full max-w-[150px] mx-auto">
+                    <div class="flex justify-center items-center text-[12px] font-bold">
+                        <span class="${progressPercent === 100 ? 'text-green-500' : (progressPercent > 0 ? 'text-orange-500' : 'text-gray-400')}">${progressPercent}%</span>
                     </div>
-                    <div class="text-left">
-                        <p class="font-semibold text-on-surface group-hover:text-primary transition-colors">${fileInfo.nama_file.replace('.xlsx', '').replace('.xls', '')}</p>
+                    <div class="w-full bg-surface-variant h-1.5 rounded-full overflow-hidden">
+                        <div class="${progressPercent === 100 ? 'bg-green-500' : 'bg-orange-500'} h-full rounded-full transition-all duration-500" style="width: ${progressPercent}%"></div>
                     </div>
-                </div>
-            </td>
-            <td class="py-3 px-4 text-center">
-                <div class="flex flex-col items-center gap-1">
-                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 text-primary font-label-sm text-label-sm">
-                        <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
-                        ${fileInfo.count} Baris
-                    </span>
-                    <span class="text-[11px] text-on-surface-variant font-medium">${containerCount} Kontainer</span>
-                </div>
-            </td>
-            <td class="py-3 px-4 text-center">
-                ${progressHtml}
-            </td>
-            <td class="py-3 px-4 text-center text-on-surface-variant">${fileInfo.date}</td>
-            <td class="py-2 px-4 text-center">
-                <div class="flex items-center justify-center gap-2">
-                    <button class="btn-delete p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 rounded-full transition-colors" title="Hapus Data">
-                        <span class="material-symbols-outlined text-[18px]">delete</span>
-                    </button>
-                    <button class="p-1.5 text-on-surface-variant hover:text-primary hover:bg-primary/5 rounded-full transition-colors" title="Buka Detail">
-                        <span class="material-symbols-outlined text-[18px]">chevron_right</span>
-                    </button>
-                </div>
-            </td>
-        `;
-        
-        tr.addEventListener('click', () => openFile(fileInfo.nama_file));
+                </div>`;
 
-        const deleteBtn = tr.querySelector('.btn-delete');
-        deleteBtn.addEventListener('click', async (e) => {
-            e.stopPropagation(); // Mencegah baris ikut terklik (openFile)
-            if (confirm(`Apakah Anda yakin ingin menghapus SELURUH data kapal "${fileInfo.nama_file}"?\n\nTindakan ini akan menghapus permanen ${fileInfo.count} baris data dari database dan tidak dapat dibatalkan.`)) {
-                await deleteFile(fileInfo.nama_file);
-            }
+            return `
+                <tr class="hover:bg-surface-container-low transition-colors group cursor-pointer" data-ship-idx="${index}">
+                    <td class="py-3 px-4 text-center">
+                        <div class="flex items-center justify-center gap-3">
+                            <div class="w-10 h-10 rounded-lg bg-primary-container/20 flex items-center justify-center text-primary group-hover:scale-110 transition-transform shadow-sm flex-shrink-0">
+                                <span class="material-symbols-outlined text-[20px]">directions_boat</span>
+                            </div>
+                            <div class="text-left">
+                                <p class="font-semibold text-on-surface group-hover:text-primary transition-colors">${escapeHtml(cleanName)}</p>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="py-3 px-4 text-center">
+                        <div class="flex flex-col items-center gap-1">
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 text-primary font-label-sm text-label-sm">
+                                <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                                ${fileInfo.count} Baris
+                            </span>
+                            <span class="text-[11px] text-on-surface-variant font-medium">${containerCount} Kontainer</span>
+                        </div>
+                    </td>
+                    <td class="py-3 px-4 text-center">${progressHtml}</td>
+                    <td class="py-3 px-4 text-center text-on-surface-variant">${escapeHtml(fileInfo.date)}</td>
+                    <td class="py-2 px-4 text-center">
+                        <div class="flex items-center justify-center gap-2">
+                            <button type="button" class="btn-delete p-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 rounded-full transition-colors" title="Hapus Data">
+                                <span class="material-symbols-outlined text-[18px]">delete</span>
+                            </button>
+                            <button type="button" class="p-1.5 text-on-surface-variant hover:text-primary hover:bg-primary/5 rounded-full transition-colors" title="Buka Detail">
+                                <span class="material-symbols-outlined text-[18px]">chevron_right</span>
+                            </button>
+                        </div>
+                    </td>
+                </tr>`;
         });
 
-        tableBody.appendChild(tr);
-    });
+        tableBody.innerHTML = rowsHtml.join('');
+        tableBody.querySelectorAll('tr[data-ship-idx]').forEach(tr => {
+            const fileInfo = uniqueFiles[Number(tr.dataset.shipIdx)];
+            if (!fileInfo) return;
+            tr.addEventListener('click', () => openFile(fileInfo.nama_file));
+            const deleteBtn = tr.querySelector('.btn-delete');
+            deleteBtn?.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                if (confirm(`Apakah Anda yakin ingin menghapus SELURUH data kapal "${fileInfo.nama_file}"?\n\nTindakan ini akan menghapus permanen ${fileInfo.count} baris data dari database dan tidak dapat dibatalkan.`)) {
+                    await deleteFile(fileInfo.nama_file);
+                }
+            });
+        });
     } catch (err) {
-        if (tableBody) tableBody.innerHTML = `<tr><td colspan="5" class="py-12 text-center text-error">Gagal memuat daftar file: ${err && err.message ? err.message : String(err)}</td></tr>`;
+        if (tableBody) tableBody.innerHTML = `<tr><td colspan="5" class="py-12 text-center text-error">Gagal memuat daftar file: ${escapeHtml(err && err.message ? err.message : String(err))}</td></tr>`;
     }
 }
 
@@ -398,168 +373,144 @@ async function openFile(fileName) {
     try {
         currentFile = fileName;
         currentCleanFileName = fileName.replace('.xlsx', '').replace('.xls', '');
-        
+
         updatePageTitle('containers');
-        
-        // Transisi UI
+
         const viewFiles = document.getElementById('ship-table-body')?.closest('.glass-panel');
         viewFiles?.classList.add('hidden');
-        
+
         const viewContainers = document.getElementById('view-containers');
         viewContainers?.classList.remove('hidden');
-        
+
         document.getElementById('btn-back-to-files')?.classList.remove('hidden');
-        
+
         const viewItems = document.getElementById('view-items');
         viewItems?.classList.add('hidden');
-        
-        // Sembunyikan tombol upload excel di sub-halaman
+
         document.getElementById('btn-upload-excel')?.classList.add('hidden');
-        
+
         const containerTableBody = document.getElementById('container-table-body');
-        if (!containerTableBody) return; // Exit silently if DOM is gone
+        if (!containerTableBody) return;
         containerTableBody.innerHTML = `<tr><td colspan="4" class="py-12 text-center text-on-surface-variant"><span class="material-symbols-outlined animate-spin text-primary text-4xl block mb-2">sync</span> Memuat kontainer...</td></tr>`;
 
-    // FASE 1: Ambil HANYA kolom ringan untuk daftar kontainer (sangat cepat)
-    const lightData = await fetchAllRows(
-        'penerimaan_kapal', 
-        'nomor_kontainer, status_inspeksi, tanggal_inspeksi', 
-        { nama_file: fileName }
-    );
+        // Ambil ringkasan kontainer langsung dari RPC Supabase (hanya 1 baris per kontainer)
+        const rpcRows = await fetchContainersByShip(supabase, fileName);
 
+        const containers = rpcRows.map(row => ({
+            containerId: row.nomor_kontainer || 'Tanpa Kontainer',
+            total: Number(row.total_items) || 0,
+            inspected: Number(row.inspected_items) || 0,
+            latest_date: row.latest_inspection_at ? parseLocalDate(row.latest_inspection_at) : null
+        }));
 
-    // Kelompokkan per kontainer
-    const containerSummary = new Map();
-    lightData.forEach(row => {
-        const cid = row.nomor_kontainer || 'Tanpa Kontainer';
-        if (!containerSummary.has(cid)) {
-            containerSummary.set(cid, { total: 0, inspected: 0, latest_date: null });
-        }
-        const s = containerSummary.get(cid);
-        s.total++;
-        if (row.status_inspeksi && row.status_inspeksi !== 'Menunggu Inspeksi' && row.status_inspeksi !== '-') {
-            s.inspected++;
-            if (row.tanggal_inspeksi) {
-                const rowDate = parseLocalDate(row.tanggal_inspeksi);
-                if (!s.latest_date || rowDate > s.latest_date) {
-                    s.latest_date = rowDate;
-                }
+        containers.sort((a, b) => {
+            const progA = a.total > 0 ? (a.inspected / a.total) : 0;
+            const progB = b.total > 0 ? (b.inspected / b.total) : 0;
+
+            const isA100 = progA === 1;
+            const isB100 = progB === 1;
+
+            if (isA100 && !isB100) return -1;
+            if (!isA100 && isB100) return 1;
+            if (isA100 && isB100) {
+                const dateA = a.latest_date ? a.latest_date.getTime() : 0;
+                const dateB = b.latest_date ? b.latest_date.getTime() : 0;
+                return dateB - dateA;
             }
-        }
-    });
+            return 0;
+        });
 
-    let uniqueContainers = Array.from(containerSummary.keys());
+        let totalSelesai = 0;
+        let totalProses = 0;
+        let totalSisa = 0;
 
-    // Sort containers: 100% completed at the top, ordered by latest date
-    uniqueContainers.sort((a, b) => {
-        const infoA = containerSummary.get(a);
-        const infoB = containerSummary.get(b);
-        const progA = infoA.total > 0 ? (infoA.inspected / infoA.total) : 0;
-        const progB = infoB.total > 0 ? (infoB.inspected / infoB.total) : 0;
+        const rowsHtml = containers.map((info, idx) => {
+            const containerId = info.containerId;
+            const itemCount = info.total;
+            const inspectedCount = info.inspected;
+            const progressPercent = itemCount > 0 ? Math.round((inspectedCount / itemCount) * 100) : 0;
 
-        const isA100 = progA === 1;
-        const isB100 = progB === 1;
+            let dateStr = '';
+            if (progressPercent > 0 && info.latest_date) {
+                dateStr = info.latest_date.toLocaleString('id-ID', {
+                    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                });
+            }
 
-        if (isA100 && !isB100) return -1;
-        if (!isA100 && isB100) return 1;
-        if (isA100 && isB100) {
-            const dateA = infoA.latest_date ? infoA.latest_date.getTime() : 0;
-            const dateB = infoB.latest_date ? infoB.latest_date.getTime() : 0;
-            return dateB - dateA; // Descending (latest first)
-        }
-        return 0; // Default order for others
-    });
+            let statusBadge = '';
+            if (progressPercent === 100) {
+                totalSelesai++;
+                statusBadge = `<div class="flex flex-col items-center"><span class="status-badge bg-green-500/20 text-green-400 border border-green-500/30">Selesai (100%)</span><span class="text-[10px] text-on-surface-variant mt-1.5">${escapeHtml(dateStr)}</span></div>`;
+            } else if (progressPercent > 0) {
+                totalProses++;
+                statusBadge = `<div class="flex flex-col items-center"><span class="status-badge bg-orange-500/20 text-orange-400 border border-orange-500/30">On Proses (${progressPercent}%)</span><span class="text-[10px] text-on-surface-variant mt-1.5">${escapeHtml(dateStr)}</span></div>`;
+            } else {
+                totalSisa++;
+                statusBadge = `<div class="flex flex-col items-center"><span class="status-badge bg-gray-500/20 text-gray-400 border border-gray-500/30">Belum Diupdate</span></div>`;
+            }
 
-    // Variabel untuk menghitung statistik Bento Grid
-    let totalSelesai = 0;
-    let totalProses = 0;
-    let totalSisa = 0;
+            const progressHtml = `
+                <div class="flex flex-col gap-1.5">
+                    <div class="flex justify-between items-center text-[11px] font-bold"><span class="text-primary">${progressPercent}%</span></div>
+                    <div class="w-full bg-surface-variant h-1.5 rounded-full overflow-hidden">
+                        <div class="bg-primary h-full rounded-full transition-all duration-500 shadow-[0_0_8px_rgba(0,122,255,0.4)]" style="width: ${progressPercent}%"></div>
+                    </div>
+                </div>`;
 
-    containerTableBody.innerHTML = '';
-    uniqueContainers.forEach(containerId => {
-        const info = containerSummary.get(containerId);
-        const itemCount = info.total;
-        const inspectedCount = info.inspected;
-        const progressPercent = itemCount > 0 ? Math.round((inspectedCount / itemCount) * 100) : 0;
-        
-        let dateStr = '';
-        if (progressPercent > 0 && info.latest_date) {
-            dateStr = new Date(info.latest_date).toLocaleString('id-ID', {
-                                                day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+            return `
+                <tr class="hover:bg-surface-container-low/50 transition-colors group cursor-pointer" data-progress="${progressPercent}" data-cont-idx="${idx}">
+                    <td class="px-4 py-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 bg-primary/5 rounded-lg flex items-center justify-center group-hover:scale-110 transition-transform">
+                                <span class="material-symbols-outlined text-primary">inventory_2</span>
+                            </div>
+                            <div class="flex flex-col">
+                                <span class="text-body-md font-bold">${escapeHtml(containerId)}</span>
+                                <span class="text-[11px] text-on-surface-variant">${itemCount} Item</span>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="px-4 py-3 text-center">${statusBadge}</td>
+                    <td class="px-4 py-3">${progressHtml}</td>
+                    <td class="px-4 py-3 text-center">
+                        <div class="flex justify-center gap-2">
+                            <button type="button" class="btn-dl-container p-2 text-outline hover:text-primary transition-colors" title="Download Data Kontainer">
+                                <span class="material-symbols-outlined">download</span>
+                            </button>
+                            <button type="button" class="btn-detail-container p-2 text-outline hover:text-primary transition-colors" title="Detail Kontainer">
+                                <span class="material-symbols-outlined">more_vert</span>
+                            </button>
+                        </div>
+                    </td>
+                </tr>`;
+        });
+
+        containerTableBody.innerHTML = rowsHtml.join('');
+        containerTableBody.querySelectorAll('tr[data-cont-idx]').forEach(tr => {
+            const info = containers[Number(tr.dataset.contIdx)];
+            if (!info) return;
+            tr.addEventListener('click', () => openContainer(info.containerId));
+            tr.querySelector('.btn-dl-container')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                window.downloadContainerRow(e, info.containerId);
             });
-        }
-        
-        let statusBadge = '';
-        let progressHtml = '';
-        
-        if (progressPercent === 100) {
-            totalSelesai++;
-            statusBadge = `<div class="flex flex-col items-center"><span class="status-badge bg-green-500/20 text-green-400 border border-green-500/30">Selesai (100%)</span><span class="text-[10px] text-on-surface-variant mt-1.5">${dateStr}</span></div>`;
-        } else if (progressPercent > 0) {
-            totalProses++;
-            statusBadge = `<div class="flex flex-col items-center"><span class="status-badge bg-orange-500/20 text-orange-400 border border-orange-500/30">On Proses (${progressPercent}%)</span><span class="text-[10px] text-on-surface-variant mt-1.5">${dateStr}</span></div>`;
-        } else {
-            totalSisa++;
-            statusBadge = `<div class="flex flex-col items-center"><span class="status-badge bg-gray-500/20 text-gray-400 border border-gray-500/30">Belum Diupdate</span></div>`;
-        }
+            tr.querySelector('.btn-detail-container')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openContainer(info.containerId);
+            });
+        });
 
-        progressHtml = `
-            <div class="flex flex-col gap-1.5">
-                <div class="flex justify-between items-center text-[11px] font-bold"><span class="text-primary">${progressPercent}%</span></div>
-                <div class="w-full bg-surface-variant h-1.5 rounded-full overflow-hidden">
-                    <div class="bg-primary h-full rounded-full transition-all duration-500 shadow-[0_0_8px_rgba(0,122,255,0.4)]" style="width: ${progressPercent}%"></div>
-                </div>
-            </div>`;
+        const elTotal = document.getElementById('stat-total');
+        const elSelesai = document.getElementById('stat-selesai');
+        const elProses = document.getElementById('stat-proses');
+        const elSisa = document.getElementById('stat-sisa');
 
-        const tr = document.createElement('tr');
-        tr.className = "hover:bg-surface-container-low/50 transition-colors group cursor-pointer";
-        tr.setAttribute('data-progress', progressPercent.toString());
-        
-        tr.innerHTML = `
-            <td class="px-4 py-3">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 bg-primary/5 rounded-lg flex items-center justify-center group-hover:scale-110 transition-transform">
-                        <span class="material-symbols-outlined text-primary">inventory_2</span>
-                    </div>
-                    <div class="flex flex-col">
-                        <span class="text-body-md font-bold">${containerId}</span>
-                        <span class="text-[11px] text-on-surface-variant">${itemCount} Item</span>
-                    </div>
-                </div>
-            </td>
-            <td class="px-4 py-3 text-center">
-                ${statusBadge}
-            </td>
-            <td class="px-4 py-3">
-                ${progressHtml}
-            </td>
-            <td class="px-4 py-3 text-center">
-                <div class="flex justify-center gap-2">
-                    <button class="p-2 text-outline hover:text-primary transition-colors" title="Download Data Kontainer" onclick="event.stopPropagation(); window.downloadContainerRow(event, '${containerId}');">
-                        <span class="material-symbols-outlined">download</span>
-                    </button>
-                    <button class="p-2 text-outline hover:text-primary transition-colors" title="Detail Kontainer" onclick="event.stopPropagation(); window.openContainer('${containerId}');">
-                        <span class="material-symbols-outlined">more_vert</span>
-                    </button>
-                </div>
-            </td>
-        `;
-        tr.addEventListener('click', () => openContainer(containerId));
-        containerTableBody.appendChild(tr);
-    });
-
-    // Update Stats Summary di HTML
-    const elTotal = document.getElementById('stat-total');
-    const elSelesai = document.getElementById('stat-selesai');
-    const elProses = document.getElementById('stat-proses');
-    const elSisa = document.getElementById('stat-sisa');
-    
-    if (elTotal) elTotal.textContent = uniqueContainers.length;
-    if (elSelesai) elSelesai.textContent = totalSelesai;
-    if (elProses) elProses.textContent = totalProses;
-    if (elSisa) elSisa.textContent = totalSisa;
+        if (elTotal) elTotal.textContent = containers.length;
+        if (elSelesai) elSelesai.textContent = totalSelesai;
+        if (elProses) elProses.textContent = totalProses;
+        if (elSisa) elSisa.textContent = totalSisa;
     } catch (err) {
-        alert('Terjadi kesalahan saat membuka file: ' + err.message);
+        alert('Terjadi kesalahan saat membuka file: ' + (err && err.message ? err.message : String(err)));
     }
 }
 
@@ -570,12 +521,8 @@ window.downloadContainerRow = async function(event, containerId) {
         btn.innerHTML = `<span class="material-symbols-outlined animate-spin text-[18px]">sync</span>`;
         btn.disabled = true;
 
-        const containerData = await fetchAllRows(
-            'penerimaan_kapal',
-            '*',
-            { nama_file: currentFile, nomor_kontainer: containerId }
-        );
-        
+        const containerData = await fetchContainerItems(currentFile, containerId, '*');
+
         if (containerData.length === 0) {
             alert('Tidak ada data.');
         } else {
@@ -593,35 +540,26 @@ async function openContainer(containerId) {
     currentContainer = containerId;
     const itemTitleEl = document.getElementById('item-title');
     if (itemTitleEl) itemTitleEl.textContent = `Detail Kontainer: ${containerId}`;
-    
+
     updatePageTitle('items');
-    
-    // Transisi UI
+
     document.getElementById('view-containers').classList.add('hidden');
     document.getElementById('view-items').classList.remove('hidden');
     const tableBody = document.getElementById('table-body');
-    if (!tableBody) return; // Add the DOM safeguard here too!
-    tableBody.innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center text-on-surface-variant"><span class="material-symbols-outlined animate-spin text-primary text-4xl block mb-2">sync</span> Memuat data kontainer...</td></tr>`;
+    if (!tableBody) return;
+    tableBody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-on-surface-variant"><span class="material-symbols-outlined animate-spin text-primary text-4xl block mb-2">sync</span> Memuat data kontainer...</td></tr>`;
 
-    // FASE 2: Ambil data lengkap (select *) HANYA untuk kontainer yang dibuka
-    const containerData = await fetchAllRows(
-        'penerimaan_kapal',
-        '*',
-        { nama_file: currentFile, nomor_kontainer: containerId }
-    );
-
-    // Simpan ke allFileData agar export masih bisa dipakai
+    const containerData = await fetchContainerItems(currentFile, containerId, '*');
     allFileData = containerData;
 
     if (containerData.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center text-on-surface-variant">Tidak ada barang di kontainer ini.</td></tr>`;
+        tableBody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-on-surface-variant">Tidak ada barang di kontainer ini.</td></tr>`;
         return;
     }
 
     const btnExport = document.getElementById('btn-export-excel');
     if (btnExport) {
-        btnExport.classList.remove('hidden'); // Tampilkan tombol download
-        // Hapus listener lama dengan clone node untuk menghindari multiple triggers
+        btnExport.classList.remove('hidden');
         const newBtnExport = btnExport.cloneNode(true);
         btnExport.parentNode.replaceChild(newBtnExport, btnExport);
         newBtnExport.addEventListener('click', () => {
@@ -635,19 +573,14 @@ async function openContainer(containerId) {
     }
 
     try {
-        tableBody.innerHTML = '';
-        containerData.forEach((row, index) => {
-            const tr = document.createElement('tr');
-            tr.className = "hover:bg-surface-container transition-colors";
-            
-            const safe = (val) => val ? val : '-';
-            
-            // Prioritaskan status_inspeksi dari HP staff, jika tidak ada gunakan hasil_cek dari Excel
+        const safe = (val) => (val !== null && val !== undefined && val !== '') ? val : '-';
+
+        const rowsHtml = containerData.map((row, index) => {
             let finalHasilCek = row.status_inspeksi ? row.status_inspeksi : safe(row.hasil_cek);
 
             let badgeColor = 'bg-surface-container text-on-surface-variant';
             const cek = String(finalHasilCek).toLowerCase();
-            
+
             if (cek.includes('sesuai') && !cek.includes('tidak sesuai')) {
                 badgeColor = 'bg-green-100 text-green-800 border border-green-200';
             } else if (cek.includes('tidak sesuai')) {
@@ -663,37 +596,39 @@ async function openContainer(containerId) {
                 badgeColor = 'bg-red-100 text-red-800 border border-red-200';
             }
 
-            // Foto Thumbnail
             let fotoHtml = '<span class="text-on-surface-variant text-xs">-</span>';
             if (row.foto_inspeksi) {
+                let parsedUrls = [];
                 try {
                     const parsed = JSON.parse(row.foto_inspeksi);
-                    if (Array.isArray(parsed) && parsed.length > 0) {
-                        const encodedUrls = encodeURIComponent(JSON.stringify(parsed)).replace(/'/g, "%27");
-                        fotoHtml = `<div class="flex flex-wrap gap-1 justify-center max-w-[120px] mx-auto">`;
-                        parsed.forEach((url, i) => {
-                            fotoHtml += `<img src="${url}" onclick="window.openImagePreview('${encodedUrls}', ${i})" class="cursor-pointer h-10 w-10 object-cover rounded shadow-sm hover:scale-110 transition-transform">`;
-                        });
-                        fotoHtml += `</div>`;
-                    }
+                    if (Array.isArray(parsed)) parsedUrls = parsed;
+                    else parsedUrls = [row.foto_inspeksi];
                 } catch (e) {
-                    const encodedUrls = encodeURIComponent(JSON.stringify([row.foto_inspeksi])).replace(/'/g, "%27");
-                    fotoHtml = `<img src="${row.foto_inspeksi}" onclick="window.openImagePreview('${encodedUrls}', 0)" class="cursor-pointer h-10 w-10 object-cover rounded shadow-sm hover:scale-110 transition-transform">`;
+                    parsedUrls = [row.foto_inspeksi];
+                }
+                const validUrls = parsedUrls.filter(u => typeof u === 'string' && /^https?:\/\//i.test(u));
+                if (validUrls.length > 0) {
+                    const encodedUrls = escapeHtml(encodeURIComponent(JSON.stringify(validUrls)).replace(/'/g, '%27'));
+                    const imgsHtml = validUrls.map((url, i) =>
+                        `<img src="${escapeHtml(url)}" loading="lazy" decoding="async" data-preview-urls="${encodedUrls}" data-preview-idx="${i}" class="preview-thumb cursor-pointer h-10 w-10 object-cover rounded shadow-sm hover:scale-110 transition-transform">`
+                    ).join('');
+                    fotoHtml = `<div class="flex flex-wrap gap-1 justify-center max-w-[120px] mx-auto">${imgsHtml}</div>`;
                 }
             }
 
-            // Tanggal Update Staff
             let tglInspeksi = '-';
             if (row.tanggal_inspeksi) {
-                tglInspeksi = parseLocalDate(row.tanggal_inspeksi).toLocaleString('id-ID', {
-                                                    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
-                });
+                const parsedDate = parseLocalDate(row.tanggal_inspeksi);
+                if (parsedDate) {
+                    tglInspeksi = parsedDate.toLocaleString('id-ID', {
+                        day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                    });
+                }
             }
             if (finalHasilCek === 'Tidak Perlu Dicek') {
                 tglInspeksi = 'Tidak Perlu Dicek';
             }
 
-            // Staf Pemeriksa (dari mobile app)
             let pemeriksaStr = '-';
             if (row.status_inspeksi === 'Menunggu Inspeksi') {
                 pemeriksaStr = '-';
@@ -702,23 +637,29 @@ async function openContainer(containerId) {
             } else if (row.nama_staf) {
                 pemeriksaStr = row.nama_staf;
             } else if (row.pelapor) {
-                // Fallback sementara jika belum ada data staf dari app
-                pemeriksaStr = row.pelapor; 
+                pemeriksaStr = row.pelapor;
             }
-            
-            tr.innerHTML = `
-                <td class="px-4 py-3 border-r border-outline-variant/50 text-center font-bold">${index + 1}</td>
-                <td class="px-4 py-3 border-r border-outline-variant/50 font-medium text-primary whitespace-normal leading-snug text-center">${safe(row.nama_material)}</td>
-                <td class="px-4 py-3 border-r border-outline-variant/50 text-center font-bold whitespace-nowrap">${safe(row.jumlah_data)}</td>
-                <td class="px-4 py-3 border-r border-outline-variant/50 text-xs whitespace-nowrap text-center">${tglInspeksi}</td>
-                <td class="px-4 py-3 border-r border-outline-variant/50 text-center"><span class="inline-block px-2 py-1 rounded-md text-xs font-bold whitespace-nowrap ${badgeColor}">${finalHasilCek}</span></td>
-                <td class="px-4 py-3 border-r border-outline-variant/50 text-xs whitespace-nowrap text-center text-primary font-medium">${pemeriksaStr}</td>
-                <td class="px-4 py-3 text-center flex justify-center">${fotoHtml}</td>
-            `;
-            tableBody.appendChild(tr);
+
+            return `
+                <tr class="hover:bg-surface-container transition-colors">
+                    <td class="px-4 py-3 border-r border-outline-variant/50 text-center font-bold">${index + 1}</td>
+                    <td class="px-4 py-3 border-r border-outline-variant/50 font-medium text-primary whitespace-normal leading-snug text-center">${escapeHtml(safe(row.nama_material))}</td>
+                    <td class="px-4 py-3 border-r border-outline-variant/50 text-center font-bold whitespace-nowrap">${escapeHtml(safe(row.jumlah_data))}</td>
+                    <td class="px-4 py-3 border-r border-outline-variant/50 text-xs whitespace-nowrap text-center">${escapeHtml(tglInspeksi)}</td>
+                    <td class="px-4 py-3 border-r border-outline-variant/50 text-center"><span class="inline-block px-2 py-1 rounded-md text-xs font-bold whitespace-nowrap ${badgeColor}">${escapeHtml(finalHasilCek)}</span></td>
+                    <td class="px-4 py-3 border-r border-outline-variant/50 text-xs whitespace-nowrap text-center text-primary font-medium">${escapeHtml(pemeriksaStr)}</td>
+                    <td class="px-4 py-3 text-center flex justify-center">${fotoHtml}</td>
+                </tr>`;
+        });
+
+        tableBody.innerHTML = rowsHtml.join('');
+        tableBody.querySelectorAll('.preview-thumb').forEach(img => {
+            img.addEventListener('click', () => {
+                window.openImagePreview(img.dataset.previewUrls, Number(img.dataset.previewIdx));
+            });
         });
     } catch (err) {
-        alert("Error during table render: " + err.message);
+        alert('Error during table render: ' + err.message);
     }
 }
 

@@ -153,13 +153,12 @@
 <!-- Decorative Floating Action Button (Mobile Contextual - Only if needed, suppressed per instructions for general dashboard, but keeping a subtle hint if required by future logic. Omitted here for cleaner dashboard canvas as per standard iOS style unless specific action is paramount). -->
 <!-- Removed FAB to maintain clean bento canvas -->
 
-<script type="module" src="/src/upload.js"></script>
 <script>
 window.addEventListener("error", function(e) {
-  alert("Global Error: " + e.message + " at " + e.filename + ":" + e.lineno);
+  console.error("Global Error:", e.message, e.filename, e.lineno);
 });
 window.addEventListener("unhandledrejection", function(e) {
-  alert("Unhandled Promise Rejection: " + e.reason);
+  console.error("Unhandled Promise Rejection:", e.reason);
 });
 </script>
 <script type="module" src="/src/dashboard.js"></script>

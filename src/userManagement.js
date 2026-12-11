@@ -1,6 +1,7 @@
 import { supabase, supabaseUrl, supabaseAnonKey } from './supabaseClient.js';
 import { requireAuth, logout } from './auth.js';
 import { createClient } from '@supabase/supabase-js';
+import { escapeHtml } from './utils.js';
 
 const SUPABASE_URL = supabaseUrl;
 const SUPABASE_ANON_KEY = supabaseAnonKey;
@@ -16,27 +17,19 @@ const adminAuthClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 });
 
 async function initUserManagement() {
-    // 1. Verifikasi Login
-    const currentUser = await requireAuth();
+    // 1. Verifikasi Login & Role Admin (memakai cache profil dari auth.js)
+    const currentUser = await requireAuth('admin');
     if (!currentUser) return;
 
-    // 2. Verifikasi Peran (Role = Admin)
-    const { data: profileData, error: profileError } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', currentUser.id)
-        .single();
-
-    if (profileError || !profileData || profileData.role !== 'admin') {
-        alert("Akses Ditolak: Fitur Manajemen Pengguna hanya dapat diakses oleh Admin.");
-        window.location.replace('/dashboard.html');
-        return;
-    }
-
-    // 3. Load Users from profiles
+    // 2. Load Users from profiles
     loadUsers();
 
-    // 4. Setup UI Events
+    // Prevent attaching duplicate listeners across SPA navigation
+    const formAdd = document.getElementById('form-add-user');
+    if (formAdd && formAdd.dataset.umBound === 'true') return;
+    if (formAdd) formAdd.dataset.umBound = 'true';
+
+    // 3. Setup UI Events
     document.getElementById('btn-logout')?.addEventListener('click', logout);
     
     // Setup Modal
@@ -296,56 +289,55 @@ async function loadUsers() {
     }
 
     tableBody.innerHTML = '';
-    data.forEach(user => {
-        const tr = document.createElement('tr');
-        tr.className = "hover:bg-surface-container-low transition-colors group";
-        
-        let roleBadge = user.role === 'admin' 
+    const rowsHtml = data.map((user, idx) => {
+        const roleBadge = user.role === 'admin'
             ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-container text-on-primary-container font-label-sm text-label-sm"><span class="material-symbols-outlined text-[14px]">shield</span> Admin</span>`
             : `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm">Staff</span>`;
 
-        let actionButtons = '';
-        if (user.id !== currentUserId) {
-            actionButtons = `
-                <button onclick="changeRole('${user.id}', '${user.nama || 'Tanpa Nama'}', '${user.role}')" class="flex items-center gap-1.5 px-3 py-1.5 bg-blue-500/10 text-blue-500 hover:bg-blue-500/20 rounded-lg text-xs font-bold transition-colors">
+        const actionButtons = user.id !== currentUserId
+            ? `
+                <button type="button" data-um-action="role" class="flex items-center gap-1.5 px-3 py-1.5 bg-blue-500/10 text-blue-500 hover:bg-blue-500/20 rounded-lg text-xs font-bold transition-colors">
                     <span class="material-symbols-outlined text-[14px]">swap_vert</span> Ubah Role
                 </button>
-                <button onclick="openResetModal('${user.id}', '${user.nama || 'Tanpa Nama'}')" class="flex items-center gap-1.5 px-3 py-1.5 bg-error/10 text-error hover:bg-error/20 rounded-lg text-xs font-bold transition-colors">
+                <button type="button" data-um-action="reset" class="flex items-center gap-1.5 px-3 py-1.5 bg-error/10 text-error hover:bg-error/20 rounded-lg text-xs font-bold transition-colors">
                     <span class="material-symbols-outlined text-[14px]">key</span> Reset
                 </button>
-                <button onclick="deleteUser('${user.id}', '${user.nama || 'Tanpa Nama'}')" class="flex items-center gap-1.5 px-3 py-1.5 bg-red-500/10 text-red-500 hover:bg-red-500/20 rounded-lg text-xs font-bold transition-colors">
+                <button type="button" data-um-action="delete" class="flex items-center gap-1.5 px-3 py-1.5 bg-red-500/10 text-red-500 hover:bg-red-500/20 rounded-lg text-xs font-bold transition-colors">
                     <span class="material-symbols-outlined text-[14px]">delete</span> Hapus
                 </button>
-            `;
-        } else {
-            actionButtons = `<span class="text-[10px] text-primary bg-primary/10 px-2 py-1 rounded-full font-bold">Akun Anda (Terlindungi)</span>`;
-        }
+            `
+            : `<span class="text-[10px] text-primary bg-primary/10 px-2 py-1 rounded-full font-bold">Akun Anda (Terlindungi)</span>`;
 
-        tr.innerHTML = `
+        return `
+        <tr class="hover:bg-surface-container-low transition-colors group" data-user-idx="${idx}">
             <td class="py-4 px-4 text-left whitespace-nowrap">
-                <span class="font-medium text-on-surface-variant text-sm">ID: ${user.id_number || '-'}</span>
+                <span class="font-medium text-on-surface-variant text-sm">ID: ${escapeHtml(user.id_number || '-')}</span>
             </td>
             <td class="py-4 px-4 text-left">
                 <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-full bg-surface-variant flex items-center justify-center text-on-surface-variant shrink-0 relative user-avatar-list" data-uid="${user.id}">
+                    <div class="w-10 h-10 rounded-full bg-surface-variant flex items-center justify-center text-on-surface-variant shrink-0 relative user-avatar-list" data-uid="${escapeHtml(user.id)}">
                         <span class="material-symbols-outlined text-[20px]">person</span>
                     </div>
-                    <p class="font-bold text-on-surface">${user.nama || 'Tanpa Nama'}</p>
+                    <p class="font-bold text-on-surface">${escapeHtml(user.nama || 'Tanpa Nama')}</p>
                 </div>
             </td>
+            <td class="py-4 px-4 text-left">${roleBadge}</td>
             <td class="py-4 px-4 text-left">
-                ${roleBadge}
-            </td>
-            <td class="py-4 px-4 text-left">
-                <span class="text-[12px] text-on-surface-variant px-3 py-1 bg-surface-container rounded-lg font-bold">${user.created_at ? new Date(user.created_at).toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'}) : '-'}</span>
+                <span class="text-[12px] text-on-surface-variant px-3 py-1 bg-surface-container rounded-lg font-bold">${user.created_at ? escapeHtml(new Date(user.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })) : '-'}</span>
             </td>
             <td class="py-4 px-4 text-right">
-                <div class="flex items-center justify-end gap-2">
-                    ${actionButtons}
-                </div>
+                <div class="flex items-center justify-end gap-2">${actionButtons}</div>
             </td>
-        `;
-        tableBody.appendChild(tr);
+        </tr>`;
+    });
+
+    tableBody.innerHTML = rowsHtml.join('');
+    tableBody.querySelectorAll('tr[data-user-idx]').forEach(tr => {
+        const user = data[Number(tr.dataset.userIdx)];
+        if (!user) return;
+        tr.querySelector('[data-um-action="role"]')?.addEventListener('click', () => window.changeRole(user.id, user.nama || 'Tanpa Nama', user.role));
+        tr.querySelector('[data-um-action="reset"]')?.addEventListener('click', () => window.openResetModal(user.id, user.nama || 'Tanpa Nama'));
+        tr.querySelector('[data-um-action="delete"]')?.addEventListener('click', () => window.deleteUser(user.id, user.nama || 'Tanpa Nama'));
     });
 }
 

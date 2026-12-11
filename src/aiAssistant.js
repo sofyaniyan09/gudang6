@@ -1,42 +1,5 @@
 import { supabase } from './supabaseClient.js';
-
-// Cache data so we don't query the DB on every single chat message
-let cachedAllData = null;
-
-// Helper to fetch all rows (same as in kelolaKapal.js)
-async function fetchAllData() {
-    if (window.getGlobalData) {
-        return await window.getGlobalData();
-    }
-
-    if (cachedAllData) return cachedAllData;
-
-    // Fallback parallel fetch if globalData is not available
-    let countQuery = supabase.from('penerimaan_kapal').select('*', { count: 'exact', head: true });
-    const { count, error: countErr } = await countQuery;
-    if (countErr || !count) return [];
-
-    const PAGE_SIZE = 1000;
-    const promises = [];
-
-    for (let from = 0; from < count; from += PAGE_SIZE) {
-        promises.push(
-            supabase.from('penerimaan_kapal')
-                .select('nama_file, nomor_kontainer, pt, supplier, nama_material, satuan, jumlah_data')
-                .order('id', { ascending: true })
-                .range(from, from + PAGE_SIZE - 1)
-        );
-    }
-
-    const results = await Promise.all(promises);
-    let allData = [];
-    for (const res of results) {
-        if (res.data) allData = allData.concat(res.data);
-    }
-
-    cachedAllData = allData;
-    return allData;
-}
+import { escapeHtml } from './utils.js';
 
 export function initAIAssistant() {
     // Only render for Super Admin (id_number === '0000')
@@ -226,14 +189,6 @@ export function initAIAssistant() {
         }
         #btn-ai-fab:hover { transform: scale(1.05); }
         #btn-ai-fab.visible { display: flex; }
-        
-        /* Pulse Animation for FAB */
-        @keyframes pulseFab {
-            0% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.4); }
-            70% { box-shadow: 0 0 0 10px rgba(99, 102, 241, 0); }
-            100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
-        }
-        #btn-ai-fab.visible { animation: pulseFab 2s infinite; }
 
         @keyframes pulse-red {
             0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); }
@@ -474,31 +429,19 @@ export function initAIAssistant() {
     window.addEventListener('app:profileLoaded', setupAIButton);
 
     function checkApiKey() {
-        const envKey = import.meta.env ? import.meta.env.VITE_GEMINI_API_KEY : null;
-        if (envKey) return; // Jika ada di .env, tidak perlu meminta lewat prompt
-
-        if (!localStorage.getItem('GEMINI_API_KEY')) {
-            const key = prompt("Untuk mengaktifkan AI, silakan masukkan API Key Gemini Anda:");
-            if (key) {
-                localStorage.setItem('GEMINI_API_KEY', key);
-            } else {
-                appendMessage('bot', '⚠️ Anda belum memasukkan API Key. Fitur AI Chatbot tidak dapat digunakan.');
-            }
-        }
+        // API key dikelola aman di server (/api/chat)
     }
 
     function markdownToHtml(md) {
-        const lines = md.split('\n');
+        const lines = String(md || '').split('\n');
         let html = '';
         let inTable = false;
         let isFirstRow = true;
 
         for (let i = 0; i < lines.length; i++) {
-            let line = lines[i];
+            const line = lines[i];
 
-            // Detect table row
             if (line.trim().startsWith('|') && line.trim().endsWith('|')) {
-                // Skip separator rows like |---|---|
                 if (/^\|[\s:\-|]+\|$/.test(line.trim())) {
                     isFirstRow = false;
                     continue;
@@ -510,9 +453,6 @@ export function initAIAssistant() {
                 }
                 const cells = line.trim().slice(1, -1).split('|').map(c => c.trim());
                 const tag = isFirstRow ? 'th' : 'td';
-                if (!isFirstRow && isFirstRow === false && inTable) {
-                    // Switching from thead to tbody
-                }
                 html += '<tr>' + cells.map(c => `<${tag}>${inlineMarkdown(c)}</${tag}>`).join('') + '</tr>';
                 if (isFirstRow) {
                     html += '</thead><tbody>';
@@ -521,22 +461,17 @@ export function initAIAssistant() {
                 continue;
             }
 
-            // Close table if open
             if (inTable) {
                 html += '</tbody></table></div>';
                 inTable = false;
                 isFirstRow = true;
             }
 
-            // Headings
             if (line.startsWith('### ')) { html += `<h4>${inlineMarkdown(line.slice(4))}</h4>`; continue; }
             if (line.startsWith('## ')) { html += `<h3>${inlineMarkdown(line.slice(3))}</h3>`; continue; }
             if (line.startsWith('# ')) { html += `<h2>${inlineMarkdown(line.slice(2))}</h2>`; continue; }
-
-            // Empty line
             if (line.trim() === '') { html += '<br>'; continue; }
 
-            // Normal text
             html += `<p>${inlineMarkdown(line)}</p>`;
         }
 
@@ -545,7 +480,7 @@ export function initAIAssistant() {
     }
 
     function inlineMarkdown(text) {
-        return text
+        return escapeHtml(text)
             .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
             .replace(/\*(.+?)\*/g, '<em>$1</em>')
             .replace(/`(.+?)`/g, '<code>$1</code>');
@@ -569,13 +504,6 @@ export function initAIAssistant() {
         const text = input.value.trim();
         if (!text) return;
 
-        let apiKey = (import.meta.env ? import.meta.env.VITE_GEMINI_API_KEY : null) || localStorage.getItem('GEMINI_API_KEY');
-        if (!apiKey) {
-            checkApiKey();
-            apiKey = (import.meta.env ? import.meta.env.VITE_GEMINI_API_KEY : null) || localStorage.getItem('GEMINI_API_KEY');
-            if (!apiKey) return;
-        }
-
         appendMessage('user', text);
         input.value = '';
         input.disabled = true;
@@ -590,29 +518,26 @@ export function initAIAssistant() {
         messages.scrollTop = messages.scrollHeight;
 
         try {
-            // 1. Fetch data from Supabase (uses cache if available)
-            const data = await fetchAllData();
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session?.access_token) {
+                throw new Error('Sesi login tidak ditemukan. Silakan login ulang.');
+            }
 
-            // 2. Smart pre-filter: extract keywords from user question & filter locally FIRST
-            // Combine with previous question if we were waiting for ship clarification
             let queryForAI = text;
             if (pendingQuestion) {
-                queryForAI = text + " (berkaitan dengan: " + pendingQuestion + ")";
-                pendingQuestion = null; // clear after using
+                queryForAI = text + ' (berkaitan dengan: ' + pendingQuestion + ')';
+                pendingQuestion = null;
             }
 
             const questionLower = queryForAI.toLowerCase();
+            const shipKeywords = questionLower.match(/\b(\d{3,})\b/g) || [];
+            const stopwords = new Set(['yang', 'dari', 'dan', 'atau', 'di', 'ke', 'berapa', 'semua', 'total', 'jumlah', 'suplayer', 'supplier', 'suplai', 'menyuplai', 'ada', 'kapal', 'data', 'baris', 'kontainer', 'saya', 'mau', 'butuh', 'kamu', 'membaginya', 'berdasarkan', 'untuk', 'dengan', 'mana', 'memuat', 'tolong', 'tampilkan']);
+            const materialKeywords = questionLower
+                .split(/[\s?]+/)
+                .filter(w => w.length > 2 && !stopwords.has(w) && isNaN(w));
 
-            // Extract potential ship keywords (e.g., "207", "kapal 207", "198")
-            const shipKeywords = questionLower.match(/\b(\d{3,})\b/g) || []; // Modified to match just 3+ digits for ship number
-            // Extract potential material keywords (words > 3 chars, skip stopwords)
-            const stopwords = new Set(['yang', 'dari', 'dan', 'atau', 'di', 'ke', 'berapa', 'semua', 'semua', 'total', 'jumlah', 'suplayer', 'supplier', 'suplai', 'menyuplai', 'ada', 'kapal', 'data', 'baris', 'kontainer', 'saya', 'mau', 'butuh', 'kamu', 'membaginya', 'berdasarkan']);
-            const materialKeywords = questionLower.split(/\s+/).filter(w => w.length > 3 && !stopwords.has(w) && isNaN(w));
-
-            // Check if user explicitly wants all ships
             const wantsAllShips = questionLower.includes('semua kapal') || questionLower.includes('semua data') || questionLower.includes('kesemua') || questionLower.includes('seluruh');
 
-            // Apply Context Memory for Ships
             if (wantsAllShips) {
                 lastShipContext = null;
             } else if (shipKeywords.length > 0) {
@@ -621,80 +546,24 @@ export function initAIAssistant() {
                 shipKeywords.push(...lastShipContext);
             }
 
-            let filtered = data;
-
-            // Filter by ship name if ship keywords found
-            if (shipKeywords.length > 0) {
-                const shipNums = shipKeywords.map(k => k.replace('kapal', '').trim());
-                filtered = filtered.filter(row => {
-                    const kapalStr = (row.nama_file || '').toLowerCase();
-                    return shipNums.some(kw => kapalStr.includes(kw));
-                });
-            }
-
-            // Filter by material if material keywords found
-            if (materialKeywords.length > 0) {
-                const matFiltered = filtered.filter(row => {
-                    const materialStr = (row.nama_material || '').toLowerCase();
-                    return materialKeywords.some(kw => materialStr.includes(kw));
-                });
-                // Only apply material filter if it yields results; otherwise keep ship-only results
-                if (matFiltered.length > 0) filtered = matFiltered;
-            }
-
-            // If no filter matched (general question), use all data but aggregate heavily
-            const dataToProcess = filtered.length > 0 ? filtered : data;
-
-            // 3. Aggregate filtered data by Kapal + Kontainer + PT + Supplier + Material + Satuan
-            const aggregated = {};
-            dataToProcess.forEach(row => {
-                if (!row) return;
-                const kapal = (row.nama_file || '').replace(/,/g, ' ');
-                const kontainer = (row.nomor_kontainer || '').replace(/,/g, ' ');
-                const pt = (row.pt || '').replace(/,/g, ' ');
-                const supplier = (row.supplier || '').replace(/,/g, ' ');
-                const material = (row.nama_material || '').replace(/,/g, ' ');
-                const satuan = (row.satuan || '').replace(/,/g, ' ');
-
-                const key = `${kapal}|${kontainer}|${pt}|${supplier}|${material}|${satuan}`;
-                if (!aggregated[key]) {
-                    aggregated[key] = { kapal, kontainer, pt, supplier, material, satuan, jumlah: 0 };
-                }
-                aggregated[key].jumlah += (parseFloat(row.jumlah_data) || 0);
+            const { data: rpcRows, error: rpcErr } = await supabase.rpc('search_inventory_for_ai', {
+                p_ship_keywords: shipKeywords.length > 0 ? shipKeywords : null,
+                p_keywords: materialKeywords.length > 0 ? materialKeywords : null,
+                p_limit: 200
             });
+            if (rpcErr) throw rpcErr;
 
-            let filteredAggregated = Object.values(aggregated);
-            const queryLower = queryForAI.toLowerCase();
-            const ignoreWords = ['berapa', 'jumlah', 'dari', 'semua', 'untuk', 'yang', 'dengan', 'mana', 'memuat', 'tolong', 'tampilkan', 'kapal', 'kontainer'];
-            const keywords = queryLower.split(/[\s?]+/).filter(w => w.length > 2 && !ignoreWords.includes(w));
-
-            if (keywords.length > 0) {
-                const keywordFiltered = filteredAggregated.filter(row => {
-                    const rowValuesText = `${row.pt} ${row.supplier} ${row.material} ${row.satuan} ${row.kapal} ${row.kontainer}`.toLowerCase();
-                    return keywords.some(k => rowValuesText.includes(k));
-                });
-                if (keywordFiltered.length > 0) {
-                    filteredAggregated = keywordFiltered;
-                }
-            }
-
-            let csvData = "Kapal,Kontainer,PT,Supplier,Material,Satuan,Total_Jumlah\n";
+            const filteredAggregated = rpcRows || [];
+            let csvData = 'Kapal,Kontainer,PT,Supplier,Material,Satuan,Total_Jumlah\n';
             filteredAggregated.forEach(row => {
-                csvData += `${row.kapal},${row.kontainer},${row.pt},${row.supplier},${row.material},${row.satuan},${row.jumlah.toFixed(2)}\n`;
+                csvData += `${row.kapal || ''},${row.kontainer || ''},${row.pt || ''},${row.supplier || ''},${row.material || ''},${row.satuan || ''},${Number(row.total_jumlah || 0).toFixed(2)}\n`;
             });
-
-            if (filteredAggregated.length > 200) {
-                csvData = csvData.split('\n').slice(0, 201).join('\n') + '\n...[DATA DIPOTONG KARENA TERLALU BESAR]...';
+            if (filteredAggregated.length >= 200) {
+                csvData += '...[DATA DIBATASI MAKSIMAL 200 BARIS RELEVAN]...\n';
             }
-
-            const systemPrompt = `Kamu adalah asisten AI yang cerdas untuk mengelola data logistik (Gudang 6).
-- Jika pengguna bertanya di luar konteks data, atau bertanya pertanyaan lanjutan, jawablah dengan natural dan ramah.
-- Jika pengguna meminta analisis data atau tabel, sajikan data yang relevan dalam format Markdown Table yang rapi.
-- [DATA RELEVAN (terdapat ${filteredAggregated.length > 200 ? '200+' : filteredAggregated.length} baris terkait dari database):]
-${csvData}`;
 
             const activePanel = document.querySelector('.panel:not(.hidden)')?.id || 'tidak diketahui';
-            let activeContainerName = window.currentContainer || 'Belum memilih kontainer';
+            const activeContainerName = window.currentContainer || 'Belum memilih kontainer';
             let uiState = `\n[STATUS UI SAAT INI]\n- Layar aktif: ${activePanel}\n- Kontainer aktif: ${activeContainerName}\n`;
 
             uiState += `\n[FUNGSI AGENTIC YANG BISA KAMU JALANKAN]\n`;
@@ -705,45 +574,51 @@ ${csvData}`;
             uiState += `- [ACTION: SAMPLING_DB|<kapal>|<keyword_bebas>] -> Eksekusi sampling langsung ke database di latar belakang. Parameter <kapal> isi nomor kapal, dan <keyword_bebas> isi supplier, nama kontainer, atau barang (pisahkan koma). Contoh: [ACTION: SAMPLING_DB|207|sarung tangan, 1025]\n`;
             uiState += `- [ACTION: CLEAR_SAMPLING_DB] -> Hapus/kosongkan seluruh daftar sampling di database (mengembalikan status semua barang sampel menjadi Belum Inspeksi).\n`;
 
-            // 3. Call FastAPI Custom Backend
-            // Menggunakan Serverless Function Vercel (Terpusat)
-            const BACKEND_URL = `/api/chat`;
-
-            // Add user message to memory
-            chatHistory.push({ role: "user", content: queryForAI });
+            const BACKEND_URL = '/api/chat';
+            chatHistory.push({ role: 'user', content: queryForAI });
 
             const requestBody = JSON.stringify({
                 message: queryForAI,
-                context_data: uiState + "\n[DATA EXCEL:]\n" + csvData,
-                chat_history: chatHistory.slice(-10) // Send up to last 10 messages for context
+                context_data: uiState + '\n[DATA EXCEL:]\n' + csvData,
+                chat_history: chatHistory.slice(-10)
             });
 
             let response;
             for (let attempt = 1; attempt <= 3; attempt++) {
                 response = await fetch(BACKEND_URL, {
                     method: 'POST',
-                    headers: { 
-                        'Content-Type': 'application/json'
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${session.access_token}`
                     },
                     body: requestBody
                 });
                 if (response.ok) break;
 
-                const errBody = await response.clone().json();
-                const errMsg = errBody.error?.message || '';
-                // Retry on 503 / high demand
+                let errMsg = '';
+                try {
+                    const errBody = await response.clone().json();
+                    errMsg = errBody.detail || errBody.error?.message || '';
+                } catch (_) {}
+
                 if ((response.status === 503 || errMsg.toLowerCase().includes('demand')) && attempt < 3) {
-                    document.getElementById(loadingId).innerHTML = `<span class="material-symbols-outlined animate-spin inline-block align-middle mr-2">sync</span> Server AI penuh, mencoba lagi (${attempt}/3)...`;
+                    const elLoading = document.getElementById(loadingId);
+                    if (elLoading) {
+                        elLoading.innerHTML = `<span class="material-symbols-outlined animate-spin inline-block align-middle mr-2">sync</span> Server AI penuh, mencoba lagi (${attempt}/3)...`;
+                    }
                     await new Promise(r => setTimeout(r, 4000 * attempt));
                     continue;
                 }
-                // Not retryable
                 throw new Error(errMsg || 'Gagal menghubungi Gemini API');
             }
 
             if (!response.ok) {
-                const err = await response.json();
-                throw new Error(err.error?.message || 'Gagal menghubungi Gemini API');
+                let errMsg = 'Gagal menghubungi Gemini API';
+                try {
+                    const err = await response.json();
+                    errMsg = err.detail || err.error?.message || errMsg;
+                } catch (_) {}
+                throw new Error(errMsg);
             }
 
             const result = await response.json();
@@ -927,7 +802,7 @@ ${csvData}`;
             }
             // --------------------------------
 
-            document.getElementById(loadingId).remove();
+            document.getElementById(loadingId)?.remove();
             appendMessage('bot', botAnswer);
 
             if (isCallMode) {
@@ -946,17 +821,13 @@ ${csvData}`;
 
         } catch (error) {
             console.error(error);
-            document.getElementById(loadingId).remove();
+            document.getElementById(loadingId)?.remove();
             appendMessage('bot', '❌ Maaf, terjadi kesalahan: ' + error.message);
-            
+
             if (isCallMode) {
                 speakText('Maaf, terjadi kesalahan.', () => {
                     if (isCallMode && !isRecording && !isSpeaking) setTimeout(() => micBtn.click(), 500);
                 });
-            }
-            if (error.message.includes('API_KEY')) {
-                localStorage.removeItem('GEMINI_API_KEY');
-                appendMessage('bot', '⚠️ Sepertinya API Key tidak valid. Kunci telah dihapus. Silakan klik tombol kirim lagi untuk memasukkan kunci yang benar.');
             }
         } finally {
             input.disabled = false;

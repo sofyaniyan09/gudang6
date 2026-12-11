@@ -4,10 +4,26 @@ let inFlightAuth = null;
 let cachedAuthUser = null;
 let inFlightStaffAuth = null;
 let cachedStaffAuth = null;
+let backgroundVerifiedUserId = null;
+
+function verifyUserInBackground(expectedUserId) {
+    if (backgroundVerifiedUserId === expectedUserId) return;
+    backgroundVerifiedUserId = expectedUserId;
+    supabase.auth.getUser().then(async ({ data, error }) => {
+        if (error || !data || !data.user || data.user.id !== expectedUserId) {
+            backgroundVerifiedUserId = null;
+            cachedAuthUser = null;
+            cachedStaffAuth = null;
+            localStorage.removeItem('userProfile');
+            await supabase.auth.signOut().catch(() => {});
+            window.location.replace('/index.html');
+        }
+    }).catch(() => {});
+}
 
 /**
  * Memastikan pengguna memiliki sesi (sudah login) sebelum melihat halaman.
- * Panggil fungsi ini di awal file javascript halaman Dashboard dsb.
+ * Menggunakan getSession() lokal agar cepat, lalu memvalidasi getUser() di background.
  */
 export async function requireAuth(allowedRole = null) {
     if (cachedAuthUser && (!allowedRole || cachedAuthUser._role === allowedRole)) {
@@ -19,23 +35,28 @@ export async function requireAuth(allowedRole = null) {
 
     inFlightAuth = (async () => {
         try {
-            // Gunakan getUser() alih-alih getSession() agar memvalidasi langsung ke server Supabase
-            const { data, error } = await supabase.auth.getUser();
+            const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+            let user = sessionData?.session?.user || null;
 
-            if (error || !data || !data.user) {
-                // Arahkan kembali ke halaman login jika tidak valid (termasuk jika sesi dihapus admin)
-                window.location.replace('/index.html');
-                return null;
+            if (sessionErr || !user) {
+                const { data, error } = await supabase.auth.getUser();
+                if (error || !data || !data.user) {
+                    window.location.replace('/index.html');
+                    return null;
+                }
+                user = data.user;
+            } else {
+                // Validasi ke server secara non-blocking agar loading halaman tetap instan
+                verifyUserInBackground(user.id);
             }
 
             if (allowedRole) {
-                // Optimasi: gunakan cache localStorage jika ada untuk mempercepat verifikasi profil
                 const cachedProfileStr = localStorage.getItem('userProfile');
                 let profile = null;
                 if (cachedProfileStr) {
                     try {
                         const parsed = JSON.parse(cachedProfileStr);
-                        if (parsed && parsed.id === data.user.id) profile = parsed;
+                        if (parsed && parsed.id === user.id) profile = parsed;
                     } catch (e) {}
                 }
 
@@ -43,14 +64,13 @@ export async function requireAuth(allowedRole = null) {
                     const { data: dbProfile } = await supabase
                         .from('profiles')
                         .select('*')
-                        .eq('id', data.user.id)
+                        .eq('id', user.id)
                         .maybeSingle();
                     profile = dbProfile;
                 }
 
                 if (profile?.role !== allowedRole) {
-                    // Jika role tidak sesuai, paksa logout dan lemparkan ke index.html
-                    const provider = data.user.app_metadata?.provider;
+                    const provider = user.app_metadata?.provider;
                     await supabase.auth.signOut();
 
                     if (provider === 'google') {
@@ -60,23 +80,21 @@ export async function requireAuth(allowedRole = null) {
                     }
                     return null;
                 }
-                
-                // Simpan profil ke localStorage agar fitur AI bisa cek peran
+
                 if (profile) {
                     localStorage.setItem('userProfile', JSON.stringify(profile));
                     window.dispatchEvent(new Event('app:profileLoaded'));
-                    data.user._role = profile.role;
+                    user._role = profile.role;
                 }
-                
-                // Auto-redirect Admin to Staff Portal on Mobile
+
                 if (profile?.role === 'admin' && window.innerWidth <= 768 && !window.location.pathname.includes('staff.html')) {
                     window.location.replace('/staff.html');
                     return null;
                 }
             }
 
-            cachedAuthUser = data.user;
-            return data.user;
+            cachedAuthUser = user;
+            return user;
         } finally {
             inFlightAuth = null;
         }
@@ -95,11 +113,18 @@ export async function requireStaffAuth() {
 
     inFlightStaffAuth = (async () => {
         try {
-            const { data, error } = await supabase.auth.getUser();
+            const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+            let user = sessionData?.session?.user || null;
 
-            if (error || !data || !data.user) {
-                window.location.replace('/index.html');
-                return null;
+            if (sessionErr || !user) {
+                const { data, error } = await supabase.auth.getUser();
+                if (error || !data || !data.user) {
+                    window.location.replace('/index.html');
+                    return null;
+                }
+                user = data.user;
+            } else {
+                verifyUserInBackground(user.id);
             }
 
             const cachedProfileStr = localStorage.getItem('userProfile');
@@ -107,7 +132,7 @@ export async function requireStaffAuth() {
             if (cachedProfileStr) {
                 try {
                     const parsed = JSON.parse(cachedProfileStr);
-                    if (parsed && parsed.id === data.user.id) profile = parsed;
+                    if (parsed && parsed.id === user.id) profile = parsed;
                 } catch (e) {}
             }
 
@@ -115,7 +140,7 @@ export async function requireStaffAuth() {
                 const { data: dbProfile } = await supabase
                     .from('profiles')
                     .select('*')
-                    .eq('id', data.user.id)
+                    .eq('id', user.id)
                     .maybeSingle();
                 profile = dbProfile;
             }
@@ -123,7 +148,7 @@ export async function requireStaffAuth() {
             const role = profile?.role?.toLowerCase();
 
             if (!profile || (role !== 'staff' && role !== 'staf' && role !== 'admin')) {
-                const provider = data.user.app_metadata?.provider;
+                const provider = user.app_metadata?.provider;
                 await supabase.auth.signOut();
 
                 if (provider === 'google') {
@@ -134,13 +159,12 @@ export async function requireStaffAuth() {
                 return null;
             }
 
-            // Simpan profil ke localStorage agar fitur AI bisa cek peran
             if (profile) {
                 localStorage.setItem('userProfile', JSON.stringify(profile));
                 window.dispatchEvent(new Event('app:profileLoaded'));
             }
 
-            cachedStaffAuth = { user: data.user, profile };
+            cachedStaffAuth = { user, profile };
             return cachedStaffAuth;
         } finally {
             inFlightStaffAuth = null;
@@ -193,9 +217,8 @@ export async function login(idNumber, password) {
         return data;
     }
 
-    // Jika tidak ada '@', coba berbagai variasi domain email samaran
-    // karena pembuatan akun di masa lalu mungkin menggunakan domain yang berbeda
-    const domainsToTry = ['@gudang.com', '@gudang6.com', '@gud.com'];
+    // Prioritaskan @gudang6.com (domain standar akun baru) sebelum fallback domain lama
+    const domainsToTry = ['@gudang6.com', '@gudang.com', '@gud.com'];
     let lastError = null;
 
     for (const domain of domainsToTry) {
@@ -268,6 +291,10 @@ export async function linkGoogleAccount() {
  * Memproses Log Out
  */
 export async function logout() {
+    cachedAuthUser = null;
+    cachedStaffAuth = null;
+    backgroundVerifiedUserId = null;
+    localStorage.removeItem('userProfile');
     const { error } = await supabase.auth.signOut();
     if (error) {
         console.error("Logout Error:", error);

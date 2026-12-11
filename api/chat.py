@@ -1,11 +1,24 @@
+import json
 import os
-from fastapi import FastAPI
+import urllib.error
+import urllib.request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import google.genai as genai
 from google.genai import types
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+SUPABASE_URL = (
+    os.getenv("VITE_SUPABASE_URL")
+    or os.getenv("SUPABASE_URL")
+    or "https://ubfseivosripbfongkcp.supabase.co"
+).rstrip("/")
+SUPABASE_ANON_KEY = (
+    os.getenv("VITE_SUPABASE_ANON_KEY")
+    or os.getenv("SUPABASE_ANON_KEY")
+    or "sb_publishable_kabeekdg65dyS86snIaTVA_ihsnp0u1"
+)
 
 if GEMINI_API_KEY:
     client = genai.Client(api_key=GEMINI_API_KEY)
@@ -14,29 +27,91 @@ else:
 
 app = FastAPI(title="Gudang6 Agent Backend - Stateless Vercel")
 
+allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "")
+allowed_origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=allowed_origins,
+    allow_origin_regex=r"^https://.*\.vercel\.app$|^http://localhost(:\d+)?$|^http://127\.0\.0\.1(:\d+)?$" if not allowed_origins else None,
+    allow_credentials=False,
+    allow_methods=["POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
+
 
 class ChatRequest(BaseModel):
     message: str
     context_data: str = ""
     chat_history: list = []
 
+
+def verify_supabase_admin(auth_header: str | None) -> dict:
+    if not auth_header or not auth_header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Unauthorized: Token autentikasi diperlukan.")
+
+    token = auth_header.split(" ", 1)[1].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Unauthorized: Token kosong.")
+
+    req_user = urllib.request.Request(
+        f"{SUPABASE_URL}/auth/v1/user",
+        headers={
+            "apikey": SUPABASE_ANON_KEY,
+            "Authorization": f"Bearer {token}",
+        },
+        method="GET",
+    )
+
+    try:
+        with urllib.request.urlopen(req_user, timeout=6) as resp:
+            user_data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise HTTPException(status_code=401, detail="Sesi tidak valid atau kedaluwarsa.") from exc
+        raise HTTPException(status_code=502, detail="Gagal memverifikasi sesi ke Supabase.") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Gagal menghubungi layanan autentikasi.") from exc
+
+    user_id = user_data.get("id")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Pengguna tidak valid.")
+
+    req_profile = urllib.request.Request(
+        f"{SUPABASE_URL}/rest/v1/profiles?id=eq.{user_id}&select=id_number,role",
+        headers={
+            "apikey": SUPABASE_ANON_KEY,
+            "Authorization": f"Bearer {token}",
+        },
+        method="GET",
+    )
+
+    try:
+        with urllib.request.urlopen(req_profile, timeout=6) as resp:
+            profiles = json.loads(resp.read().decode("utf-8"))
+            profile = profiles[0] if isinstance(profiles, list) and profiles else {}
+    except Exception:
+        profile = {}
+
+    role = str(profile.get("role") or "").lower()
+    id_number = str(profile.get("id_number") or "")
+    if id_number != "0000" and role not in ("admin", "superadmin"):
+        raise HTTPException(status_code=403, detail="Forbidden: Hanya Admin/Super Admin yang dapat menggunakan AI.")
+
+    return user_data
+
+
 @app.post("/api/chat")
-async def chat_endpoint(req: ChatRequest):
-    # Get memory from frontend (stateless)
+async def chat_endpoint(req: ChatRequest, request: Request):
+    verify_supabase_admin(request.headers.get("authorization"))
+
     lines = []
     for turn in req.chat_history:
-        if turn['role'] == 'user':
-            lines.append(f"User: {turn['content']}")
+        if turn.get("role") == "user":
+            lines.append(f"User: {turn.get('content', '')}")
         else:
-            lines.append(f"Asisten: {turn['content']}")
-    
+            lines.append(f"Asisten: {turn.get('content', '')}")
+
     memory_context = "\n".join(lines) if lines else "Belum ada riwayat percakapan."
 
     system_prompt = f"""[SYSTEM_INITIALIZATION]
@@ -78,46 +153,45 @@ Tugas Anda sekarang: Jawab permintaan user berdasarkan kepribadian di atas dan g
     if not client:
         return {"reply": "Error: GEMINI_API_KEY tidak dikonfigurasi di server Vercel."}
 
-    # Debug backdoor - check BEFORE calling API to save tokens
-    if req.message == "DEBUG_DB_207":
-        return {"reply": f"DEBUG INFO:\nData in DB:\n{req.context_data[:1000]}"}
-
     try:
         response = client.models.generate_content(
             model="gemini-flash-lite-latest",
             config=types.GenerateContentConfig(
                 system_instruction=system_prompt,
             ),
-            contents=req.message
+            contents=req.message,
         )
         reply_text = response.text or "Maaf, saya tidak bisa memproses permintaan Anda."
     except Exception as e:
         err_msg = str(e)
         import traceback
         traceback.print_exc()
-        
-        # Check if it's a retryable error (503 / high demand / quota)
-        from fastapi import HTTPException
-        if '503' in err_msg or 'demand' in err_msg.lower():
-            raise HTTPException(status_code=503, detail="This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.")
-        elif '429' in err_msg or 'quota' in err_msg.lower():
-            raise HTTPException(status_code=503, detail="API Quota Exceeded. Please try again tomorrow or upgrade your plan.")
-        
-        # OFFLINE FALLBACK MODE - try to answer simple questions locally
+
+        if "503" in err_msg or "demand" in err_msg.lower():
+            raise HTTPException(
+                status_code=503,
+                detail="This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+            )
+        if "429" in err_msg or "quota" in err_msg.lower():
+            raise HTTPException(
+                status_code=503,
+                detail="API Quota Exceeded. Please try again tomorrow or upgrade your plan.",
+            )
+
         msg_lower = req.message.lower()
-        if 'jumlah' in msg_lower and 'sarung tangan las' in msg_lower:
+        if "jumlah" in msg_lower and "sarung tangan las" in msg_lower:
             total = 0
-            lines = req.context_data.split('\n')
-            for line in lines[1:]:  # skip header
-                if 'sarung tangan las' in line.lower():
-                    parts = line.split(',')
+            for line in req.context_data.split("\n")[1:]:
+                if "sarung tangan las" in line.lower():
+                    parts = line.split(",")
                     try:
                         total += float(parts[-1])
-                    except:
+                    except Exception:
                         pass
-            return {"reply": f"*(Mode Offline Aktif - Server Penuh)*\n\nBerdasarkan data yang ada, jumlah **sarung tangan las** dari semua supplier adalah **{total} pcs**."}
-        
-        # If we can't handle it offline, raise error
+            return {
+                "reply": f"*(Mode Offline Aktif - Server Penuh)*\n\nBerdasarkan data yang ada, jumlah **sarung tangan las** dari semua supplier adalah **{total} pcs**."
+            }
+
         raise HTTPException(status_code=500, detail=f"Terjadi kesalahan pada Agent: {err_msg}")
 
     return {"reply": reply_text}

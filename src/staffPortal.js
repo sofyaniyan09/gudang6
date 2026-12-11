@@ -6,6 +6,15 @@
 import { requireStaffAuth, logout } from './auth.js';
 import { supabase } from './supabaseClient.js';
 import { initAIAssistant } from './aiAssistant.js';
+import {
+    escapeHtml,
+    parseLocalDate,
+    debounce,
+    getSamplingStandard,
+    fetchContainerSummaries,
+    fetchShipsSummary,
+    fetchContainersByShip
+} from './utils.js';
 
 let currentUser = null;
 let currentProfile = null;
@@ -13,93 +22,26 @@ let currentShipRaw = null;
 let currentShipClean = null;
 let currentContainer = null;
 
-window.getSamplingStandard = function(itemName, qty) {
-    if (!qty || isNaN(qty)) return { pct: 0, count: 0, category: 'Tidak Diketahui' };
-    const q = parseInt(qty);
-    if (q <= 0) return { pct: 0, count: 0, category: 'Tidak Diketahui' };
-
-    const name = (itemName || '').toLowerCase();
-    
-    // Group C: Pemadam, Pompa, Valve
-    const isGroupC = name.includes('pemadam') || name.includes('apar') || name.includes('pompa') || name.includes('pump') || name.includes('valve') || name.includes('katup');
-    
-    // Group B: APD, Oli, Sparepart, Perkakas, Las
-    const isGroupB = name.includes('apd') || name.includes('oli') || name.includes('pelumas') || name.includes('sparepart') || name.includes('suku cadang') || name.includes('perkakas') || name.includes('las') || name.includes('welding') || name.includes('sarung tangan') || name.includes('sarung') || name.includes('safety') || name.includes('sepatu') || name.includes('helm') || name.includes('kacamata') || name.includes('masker') || name.includes('earplug');
-    
-    // Group D: Elektronik, Bahan Kimia, Cat, Lab, Air
-    const isGroupD = name.includes('elektronik') || name.includes('kimia') || name.includes('chemical') || name.includes('cat') || name.includes('paint') || name.includes('lab') || name.includes('air') || name.includes('water');
-    
-    let pct = 1;
-    let catStr = 'Jenis Lainnya (Umum)';
-    
-    if (isGroupC) {
-        catStr = 'Pompa, Valve & Pemadam';
-        if (q <= 10) pct = 100;
-        else if (q <= 50) pct = 30;
-        else if (q <= 100) pct = 25;
-        else if (q <= 500) pct = 20;
-        else if (q <= 1000) pct = 15;
-        else if (q <= 5000) pct = 12;
-        else if (q <= 10000) pct = 8;
-        else pct = 3;
-    } else if (isGroupB) {
-        catStr = 'APD, Oli, Sparepart & Perkakas';
-        if (q <= 10) pct = 100;
-        else if (q <= 50) pct = 30;
-        else if (q <= 100) pct = 25;
-        else if (q <= 500) pct = 20;
-        else if (q <= 1000) pct = 15;
-        else if (q <= 5000) pct = 10;
-        else if (q <= 10000) pct = 5;
-        else pct = 2; 
-    } else if (isGroupD) {
-        catStr = 'Kimia, Elektronik & Khusus';
-        if (q <= 10) pct = 100;
-        else if (q <= 50) pct = 30;
-        else if (q <= 100) pct = 25;
-        else if (q <= 500) pct = 20;
-        else if (q <= 1000) pct = 12;
-        else if (q <= 5000) pct = 8;
-        else if (q <= 10000) pct = 3;
-        else pct = 1;
-    } else {
-        // Default Group A
-        if (q <= 10) pct = 100;
-        else if (q <= 50) pct = 30;
-        else if (q <= 100) pct = 20;
-        else if (q <= 500) pct = 10;
-        else if (q <= 1000) pct = 8;
-        else if (q <= 5000) pct = 5;
-        else if (q <= 10000) pct = 3;
-        else pct = 1;
-    }
-
-    if (q > 10000 && (name.includes('perkakas') || name.includes('las') || name.includes('welding'))) {
-        pct = 1;
-    }
-
-    let count = Math.ceil((q * pct) / 100);
-    return { pct, count, category: catStr };
-};
+window.getSamplingStandard = getSamplingStandard;
 
 document.addEventListener('DOMContentLoaded', async () => {
     const authData = await requireStaffAuth();
     if (!authData) return;
     currentUser = authData.user;
     currentProfile = authData.profile;
-    
-    // Admin override for nav bar
+    window.currentUser = currentUser;
+    window.currentProfile = currentProfile;
+
     if (currentProfile?.role === 'admin') {
         document.getElementById('nav-btn-users')?.classList.remove('hidden');
         initUserManagementMobile();
     }
-    
+
     initAIAssistant();
-    
+
     setupNavigation();
     setupSearchBars();
-    
-    // Check URL Hash or Session Storage for deep linking
+
     const savedTab = sessionStorage.getItem('activeTab');
     if (window.location.hash === '#sampling') {
         const samplingBtn = document.querySelector('.nav-item[data-tab="tab-sampling"]');
@@ -111,7 +53,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else {
         loadOverview();
     }
-    
+
     loadProfileUI();
     setupBackButtons();
 });
@@ -122,7 +64,7 @@ function setupSearchBars() {
         const bar = document.getElementById(barId);
         const input = document.getElementById(inputId);
         if (!btn || !bar || !input) return;
-        
+
         btn.addEventListener('click', () => {
             if (bar.classList.contains('hidden')) {
                 bar.classList.remove('hidden');
@@ -133,59 +75,23 @@ function setupSearchBars() {
                 input.dispatchEvent(new Event('input'));
             }
         });
-        
-        input.addEventListener('input', (e) => {
-            const term = e.target.value.toLowerCase();
+
+        const applyFilter = debounce((term) => {
             const container = document.querySelector(listSelector);
             if (!container) return;
             Array.from(container.children).forEach(item => {
-                if (item.textContent.toLowerCase().includes(term)) {
-                    item.style.display = '';
-                } else {
-                    item.style.display = 'none';
-                }
+                item.style.display = item.textContent.toLowerCase().includes(term) ? '' : 'none';
             });
+        }, 180);
+
+        input.addEventListener('input', (e) => {
+            applyFilter(e.target.value.toLowerCase());
         });
     };
 
     attachSearch('btn-search-main', 'search-bar-main', 'input-search-main', '#tab-armada > div');
     attachSearch('btn-search-containers', 'search-bar-containers', 'input-search-containers', '#container-list-content > div');
     attachSearch('btn-search-items', 'search-bar-items', 'input-search-items', '#items-list-content > div');
-}
-
-window.globalDataCache = null;
-window.getGlobalData = async function(forceRefresh = false) {
-    if (window.globalDataCache && !forceRefresh) return window.globalDataCache;
-    // We only select lightweight metadata columns needed for Overview, Ships, and Sampling.
-    // Heavy columns like foto_inspeksi and keterangan are fetched on-demand when opening a specific container.
-    const data = await fetchAllRows('penerimaan_kapal', 'id, nama_file, nomor_kontainer, status_inspeksi, tanggal_inspeksi, created_at, supplier, nama_material, satuan, jumlah_data');
-    window.globalDataCache = data;
-    return window.globalDataCache;
-};
-
-async function fetchAllRows(table, selectColumns, filters = {}) {
-    let countQuery = supabase.from(table).select('*', { count: 'exact', head: true });
-    for (const [k, v] of Object.entries(filters)) countQuery = countQuery.eq(k, v);
-    
-    const { count, error: countErr } = await countQuery;
-    if (countErr || !count) return [];
-
-    const PAGE_SIZE = 1000;
-    const promises = [];
-    
-    for (let from = 0; from < count; from += PAGE_SIZE) {
-        let q = supabase.from(table).select(selectColumns).order('id', { ascending: true }).range(from, from + PAGE_SIZE - 1);
-        for (const [k, v] of Object.entries(filters)) q = q.eq(k, v);
-        promises.push(q);
-    }
-    
-    const results = await Promise.all(promises);
-    let allData = [];
-    for (const res of results) {
-        if (res.error) console.error(res.error);
-        else if (res.data) allData = allData.concat(res.data);
-    }
-    return allData;
 }
 
 function showLoading(el, msg) {
@@ -313,73 +219,95 @@ async function loadOverview() {
     const el = document.getElementById('tab-overview');
     showLoading(el, 'Memuat Ringkasan...');
     try {
-        const data = await window.getGlobalData();
-        const cmap = new Map();
-        for (const row of data) {
-            const file = row.nama_file || 'Tanpa File';
-            const kont = row.nomor_kontainer || 'Tanpa Kontainer';
-            const key = file + '_' + kont;
-            if (!cmap.has(key)) cmap.set(key, { file, kontainer: kont, totalItems: 0, inspectedItems: 0, latestUpdate: null });
-            const c = cmap.get(key);
-            c.totalItems++;
-            const status = row.status_inspeksi || '';
-            const cd = row.created_at ? new Date(row.created_at) : null;
-            if (cd && (!c.latestUpdate || cd > c.latestUpdate)) c.latestUpdate = cd;
-            if (status && status !== 'Menunggu Inspeksi' && status !== '-') {
-                c.inspectedItems++;
-                const td = row.tanggal_inspeksi ? new Date(row.tanggal_inspeksi.replace(/(Z|\+00:00|\+00)$/i, '')) : null;
-                if (td && (!c.latestUpdate || td > c.latestUpdate)) c.latestUpdate = td;
-            }
-        }
+        const summaries = await fetchContainerSummaries(supabase);
         let total = 0, selesai = 0, onProses = 0, belum = 0;
         const ongoingList = [];
-        const today = new Date(); today.setHours(0,0,0,0);
-        const daily = Array.from({length:7}, (_, i) => {
-            const d = new Date(today); d.setDate(today.getDate()-(6-i));
-            const lbl = ['Sen','Sel','Rab','Kam','Jum','Sab','Min'];
-            return { date: d, label: i===6 ? 'Hari Ini' : lbl[d.getDay()===0?6:d.getDay()-1], val: 0 };
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const lbl = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+        const daily = Array.from({ length: 7 }, (_, i) => {
+            const d = new Date(today);
+            d.setDate(today.getDate() - (6 - i));
+            return { date: d, label: i === 6 ? 'Hari Ini' : lbl[d.getDay() === 0 ? 6 : d.getDay() - 1], val: 0 };
         });
-        for (const c of cmap.values()) {
+
+        for (const row of summaries) {
             total++;
-            if (c.inspectedItems === 0) { belum++; }
-            else if (c.inspectedItems === c.totalItems) {
+            const totalItems = Number(row.total_items) || 0;
+            const inspectedItems = Number(row.inspected_items) || 0;
+
+            let latestUpdate = null;
+            if (row.latest_created_at) {
+                const cd = new Date(row.latest_created_at);
+                if (!Number.isNaN(cd.getTime())) latestUpdate = cd;
+            }
+            if (row.latest_inspection_at) {
+                const td = parseLocalDate(row.latest_inspection_at);
+                if (td && (!latestUpdate || td > latestUpdate)) latestUpdate = td;
+            }
+
+            if (inspectedItems === 0) {
+                belum++;
+            } else if (inspectedItems === totalItems) {
                 selesai++;
-                if (c.latestUpdate) {
-                    const ud = new Date(c.latestUpdate); ud.setHours(0,0,0,0);
-                    const diff = Math.round((today-ud)/86400000);
-                    if (diff >= 0 && diff < 7) daily[6-diff].val++;
+                if (latestUpdate) {
+                    const ud = new Date(latestUpdate);
+                    ud.setHours(0, 0, 0, 0);
+                    const diff = Math.round((today - ud) / 86400000);
+                    if (diff >= 0 && diff < 7) daily[6 - diff].val++;
                 }
             } else {
                 onProses++;
-                const pct = Math.round((c.inspectedItems/c.totalItems)*100);
-                ongoingList.push({ nama_file: c.file, nomor_kontainer: c.kontainer, inspectedItems: c.inspectedItems, totalItems: c.totalItems, percentage: pct, latestUpdate: c.latestUpdate });
+                const pct = Math.round((inspectedItems / totalItems) * 100);
+                ongoingList.push({
+                    nama_file: row.nama_file || 'Tanpa File',
+                    nomor_kontainer: row.nomor_kontainer || 'Tanpa Kontainer',
+                    inspectedItems,
+                    totalItems,
+                    percentage: pct,
+                    latestUpdate
+                });
             }
         }
-        ongoingList.sort((a,b) => b.percentage - a.percentage);
-        const top = ongoingList.slice(0,10);
-        const mx = Math.max(...daily.map(d=>d.val),1);
+
+        ongoingList.sort((a, b) => b.percentage - a.percentage);
+        const top = ongoingList.slice(0, 10);
+        const mx = Math.max(...daily.map(d => d.val), 1);
         const bars = daily.map(d => {
-            const h = Math.max((d.val/mx)*100,4);
+            const h = Math.max((d.val / mx) * 100, 4);
             const bg = d.val > 0 ? 'rgba(170,199,255,0.7)' : 'rgba(255,255,255,0.07)';
-            return `<div class="flex flex-col items-center gap-1 flex-1"><span class="text-[10px] text-white/50 font-bold">${d.val>0?d.val:''}</span><div class="w-full flex items-end" style="height:60px"><div class="w-full rounded-t-md" style="height:${h}%;background:${bg}"></div></div><span class="text-[10px] text-white/40">${d.label}</span></div>`;
+            return `<div class="flex flex-col items-center gap-1 flex-1"><span class="text-[10px] text-white/50 font-bold">${d.val > 0 ? d.val : ''}</span><div class="w-full flex items-end" style="height:60px"><div class="w-full rounded-t-md" style="height:${h}%;background:${bg}"></div></div><span class="text-[10px] text-white/40">${d.label}</span></div>`;
         }).join('');
-        const t = total||1;
-        const pS = (selesai/t)*360, pP = (onProses/t)*360;
+
+        const t = total || 1;
+        const pS = (selesai / t) * 360;
+        const pP = (onProses / t) * 360;
         const onHTML = top.length === 0
             ? '<p class="text-white/30 text-center py-6 text-[13px]">Belum ada pembaruan kontainer.</p>'
-            : top.map(item => {
-                const sc = item.nama_file.replace(/\.(xlsx|xls)$/i,'');
-                const ds = item.latestUpdate ? new Date(item.latestUpdate).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'2-digit'}) : '';
-                return `<div class="glass-card p-4 flex flex-col gap-2 cursor-pointer active:scale-[0.98] transition-transform" onclick="openShip('${item.nama_file.replace(/'/g,"\\'")}','${sc.replace(/'/g,"\\'")}','${item.nomor_kontainer.replace(/'/g,"\\'")}')"><div class="flex items-start justify-between gap-2"><div class="flex-1 min-w-0"><p class="text-white font-bold text-[15px] truncate">${item.nomor_kontainer}</p><p class="text-white/50 text-[11px] truncate mt-0.5">${sc}</p></div><span class="text-orange-400 font-bold text-[13px] shrink-0">${item.percentage}%</span></div><div class="w-full bg-white/10 h-1.5 rounded-full overflow-hidden"><div class="bg-orange-400 h-full rounded-full" style="width:${item.percentage}%"></div></div><div class="flex justify-between text-[10px] text-white/30"><span>${item.inspectedItems}/${item.totalItems} item</span><span>${ds}</span></div></div>`;
+            : top.map((item, idx) => {
+                const sc = item.nama_file.replace(/\.(xlsx|xls)$/i, '');
+                const ds = item.latestUpdate ? new Date(item.latestUpdate).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: '2-digit' }) : '';
+                return `<div class="glass-card overview-ongoing-card p-4 flex flex-col gap-2 cursor-pointer active:scale-[0.98] transition-transform" data-ongoing-idx="${idx}"><div class="flex items-start justify-between gap-2"><div class="flex-1 min-w-0"><p class="text-white font-bold text-[15px] truncate">${escapeHtml(item.nomor_kontainer)}</p><p class="text-white/50 text-[11px] truncate mt-0.5">${escapeHtml(sc)}</p></div><span class="text-orange-400 font-bold text-[13px] shrink-0">${item.percentage}%</span></div><div class="w-full bg-white/10 h-1.5 rounded-full overflow-hidden"><div class="bg-orange-400 h-full rounded-full" style="width:${item.percentage}%"></div></div><div class="flex justify-between text-[10px] text-white/30"><span>${item.inspectedItems}/${item.totalItems} item</span><span>${escapeHtml(ds)}</span></div></div>`;
             }).join('');
+
         el.innerHTML = `<div class="flex flex-col gap-5 pb-6">
-<div class="glass-card p-5"><p class="text-[11px] font-bold text-white/40 tracking-widest mb-5">STATUS UPDATE</p><div class="flex items-center gap-6"><div class="relative shrink-0" style="width:100px;height:100px"><div style="width:100%;height:100%;border-radius:50%;background:conic-gradient(#4ade80 0deg ${pS}deg,#fb923c ${pS}deg ${pS+pP}deg,#aac7ff ${pS+pP}deg 360deg)"></div><div class="absolute inset-0 flex flex-col items-center justify-center" style="background:radial-gradient(circle,var(--donut-inner) 52%,transparent 53%)"><span class="text-white font-bold text-[20px] leading-tight">${total}</span><span class="text-white/40 text-[8px] tracking-widest">OVERALL</span></div></div><div class="flex flex-col gap-3 flex-1"><div class="flex items-center gap-2"><div class="w-3 h-3 rounded-sm bg-green-400 shrink-0"></div><span class="text-white/60 text-[11px] flex-1">Selesai</span><span class="text-white font-bold text-[13px]">${selesai}</span></div><div class="flex items-center gap-2"><div class="w-3 h-3 rounded-sm bg-orange-400 shrink-0"></div><span class="text-white/60 text-[11px] flex-1">On Proses</span><span class="text-white font-bold text-[13px]">${onProses}</span></div><div class="flex items-center gap-2"><div class="w-3 h-3 rounded-sm bg-[#aac7ff] shrink-0"></div><span class="text-white/60 text-[11px] flex-1">Belum Update</span><span class="text-white font-bold text-[13px]">${belum}</span></div></div></div></div>
+<div class="glass-card p-5"><p class="text-[11px] font-bold text-white/40 tracking-widest mb-5">STATUS UPDATE</p><div class="flex items-center gap-6"><div class="relative shrink-0" style="width:100px;height:100px"><div style="width:100%;height:100%;border-radius:50%;background:conic-gradient(#4ade80 0deg ${pS}deg,#fb923c ${pS}deg ${pS + pP}deg,#aac7ff ${pS + pP}deg 360deg)"></div><div class="absolute inset-0 flex flex-col items-center justify-center" style="background:radial-gradient(circle,var(--donut-inner) 52%,transparent 53%)"><span class="text-white font-bold text-[20px] leading-tight">${total}</span><span class="text-white/40 text-[8px] tracking-widest">OVERALL</span></div></div><div class="flex flex-col gap-3 flex-1"><div class="flex items-center gap-2"><div class="w-3 h-3 rounded-sm bg-green-400 shrink-0"></div><span class="text-white/60 text-[11px] flex-1">Selesai</span><span class="text-white font-bold text-[13px]">${selesai}</span></div><div class="flex items-center gap-2"><div class="w-3 h-3 rounded-sm bg-orange-400 shrink-0"></div><span class="text-white/60 text-[11px] flex-1">On Proses</span><span class="text-white font-bold text-[13px]">${onProses}</span></div><div class="flex items-center gap-2"><div class="w-3 h-3 rounded-sm bg-[#aac7ff] shrink-0"></div><span class="text-white/60 text-[11px] flex-1">Belum Update</span><span class="text-white font-bold text-[13px]">${belum}</span></div></div></div></div>
 <div class="glass-card p-5"><p class="text-[11px] font-bold text-white/40 tracking-widest mb-4">AKTIVITAS 7 HARI TERAKHIR</p><div class="flex items-end gap-1.5" style="height:80px">${bars}</div></div>
 <div><p class="text-white font-bold text-[18px] mb-4">Ongoing Container Updates</p><div class="flex flex-col gap-3">${onHTML}</div></div>
 </div>`;
-    } catch(err) {
+
+        el.querySelectorAll('.overview-ongoing-card').forEach(card => {
+            card.addEventListener('click', () => {
+                const item = top[Number(card.dataset.ongoingIdx)];
+                if (item) {
+                    const sc = item.nama_file.replace(/\.(xlsx|xls)$/i, '');
+                    window.openShip(item.nama_file, sc, item.nomor_kontainer);
+                }
+            });
+        });
+    } catch (err) {
         console.error(err);
-        el.innerHTML = `<div class="text-red-400 p-4 text-center text-[13px]">Gagal memuat: ${err.message}</div>`;
+        el.innerHTML = `<div class="text-red-400 p-4 text-center text-[13px]">Gagal memuat: ${escapeHtml(err.message)}</div>`;
     }
 }
 
@@ -388,27 +316,36 @@ async function loadShips() {
     const el = document.getElementById('tab-armada');
     showLoading(el, 'Memuat Daftar Armada...');
     try {
-        const data = await window.getGlobalData();
-        if (!data || data.length === 0) { showEmpty(el, 'directions_boat', 'Belum ada data armada kapal.'); return; }
-        const smap = new Map();
-        for (const row of data) {
-            const raw = row.nama_file || ''; const clean = raw.replace(/\.[^.]+$/,''); if (!clean) continue;
-            if (!smap.has(raw)) smap.set(raw, { raw, clean, totalItems:0, inspectedItems:0, containers: new Set() });
-            const s = smap.get(raw); s.totalItems++;
-            const status = row.status_inspeksi || '';
-            if (status && status !== 'Menunggu Inspeksi' && status !== '-') s.inspectedItems++;
-            if (row.nomor_kontainer) s.containers.add(row.nomor_kontainer);
+        const rows = await fetchShipsSummary(supabase);
+        if (!rows || rows.length === 0) {
+            showEmpty(el, 'directions_boat', 'Belum ada data armada kapal.');
+            return;
         }
-        let html = '<div class="flex flex-col gap-4 pb-6">';
-        for (const s of smap.values()) {
-            const pct = s.totalItems > 0 ? Math.round((s.inspectedItems/s.totalItems)*100) : 0;
-            const bc = pct===100?'#4ade80':pct>0?'#fb923c':'rgba(255,255,255,0.2)';
-            const rawEsc = s.raw.replace(/'/g,"\\'"); const cleanEsc = s.clean.replace(/'/g,"\\'");
-            html += `<div class="glass-card ship-card p-4 cursor-pointer active:scale-[0.98] transition-transform" onclick="openShip('${rawEsc}','${cleanEsc}')"><div class="flex items-center gap-4"><div class="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0" style="background:rgba(170,199,255,0.12)"><span class="material-symbols-outlined text-[#aac7ff] text-[28px]">directions_boat_filled</span></div><div class="flex-1 min-w-0"><p class="text-white font-extrabold text-[15px] truncate">${s.clean}</p><p class="text-white/50 text-[12px] mt-0.5">${s.containers.size} Kontainer</p><div class="flex items-center gap-2 mt-3"><div class="flex-1 bg-white/10 h-1 rounded-full overflow-hidden"><div class="h-full rounded-full" style="width:${pct}%;background:${bc}"></div></div><span class="text-white font-bold text-[12px]">${pct}%</span></div></div><span class="material-symbols-outlined text-[#aac7ff] text-[20px]">chevron_right</span></div></div>`;
-        }
-        html += '</div>';
-        el.innerHTML = html;
-    } catch(err) { console.error(err); el.innerHTML = `<div class="text-red-400 p-4 text-center">${err.message}</div>`; }
+        const ships = rows.map(row => ({
+            raw: row.nama_file,
+            clean: row.nama_file.replace(/\.[^.]+$/, ''),
+            totalItems: Number(row.total_items) || 0,
+            inspectedItems: Number(row.inspected_items) || 0,
+            containersCount: Number(row.total_containers) || 0
+        })).filter(s => s.clean);
+
+        const cardsHtml = ships.map((s, idx) => {
+            const pct = s.totalItems > 0 ? Math.round((s.inspectedItems / s.totalItems) * 100) : 0;
+            const bc = pct === 100 ? '#4ade80' : pct > 0 ? '#fb923c' : 'rgba(255,255,255,0.2)';
+            return `<div class="glass-card ship-card p-4 cursor-pointer active:scale-[0.98] transition-transform" data-ship-idx="${idx}"><div class="flex items-center gap-4"><div class="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0" style="background:rgba(170,199,255,0.12)"><span class="material-symbols-outlined text-[#aac7ff] text-[28px]">directions_boat_filled</span></div><div class="flex-1 min-w-0"><p class="text-white font-extrabold text-[15px] truncate">${escapeHtml(s.clean)}</p><p class="text-white/50 text-[12px] mt-0.5">${s.containersCount} Kontainer</p><div class="flex items-center gap-2 mt-3"><div class="flex-1 bg-white/10 h-1 rounded-full overflow-hidden"><div class="h-full rounded-full" style="width:${pct}%;background:${bc}"></div></div><span class="text-white font-bold text-[12px]">${pct}%</span></div></div><span class="material-symbols-outlined text-[#aac7ff] text-[20px]">chevron_right</span></div></div>`;
+        }).join('');
+
+        el.innerHTML = `<div class="flex flex-col gap-4 pb-6">${cardsHtml}</div>`;
+        el.querySelectorAll('.ship-card[data-ship-idx]').forEach(card => {
+            card.addEventListener('click', () => {
+                const s = ships[Number(card.dataset.shipIdx)];
+                if (s) window.openShip(s.raw, s.clean);
+            });
+        });
+    } catch (err) {
+        console.error(err);
+        el.innerHTML = `<div class="text-red-400 p-4 text-center">${escapeHtml(err.message)}</div>`;
+    }
 }
 
 // ── SAMPLING ──
@@ -416,10 +353,25 @@ async function loadSampling() {
     const el = document.getElementById('tab-sampling');
     showLoading(el, 'Memuat Data Sampling...');
     try {
-        const data = await window.getGlobalData();
-        // Filter out items that need sampling
-        const samplingItems = data.filter(r => r.status_inspeksi === 'Perlu Sampling');
-        
+        // Query HANYA item dengan status 'Perlu Sampling' langsung dari Supabase (tidak tarik seluruh tabel)
+        const PAGE_SIZE = 1000;
+        let samplingItems = [];
+        let from = 0;
+        while (true) {
+            const { data, error } = await supabase
+                .from('penerimaan_kapal')
+                .select('id, nama_file, nomor_kontainer, supplier, nama_material, keterangan, jumlah_data, satuan, jumlah_kemasan, satuan_kemasan, status_inspeksi, tanggal_inspeksi')
+                .eq('status_inspeksi', 'Perlu Sampling')
+                .order('id', { ascending: true })
+                .range(from, from + PAGE_SIZE - 1);
+
+            if (error) throw error;
+            if (!data || data.length === 0) break;
+            samplingItems = samplingItems.concat(data);
+            if (data.length < PAGE_SIZE) break;
+            from += PAGE_SIZE;
+        }
+
         if (samplingItems.length === 0) {
             showEmpty(el, 'science', 'Tidak ada barang yang menunggu sampling.');
             return;
@@ -476,10 +428,6 @@ async function loadSampling() {
         function sc(s) {
             if(s==='Sesuai') return '#6ee7b7'; if(s==='Tidak Sesuai') return '#f87171';
             if(s==='Tidak Perlu Dicek') return '#e0e2ed'; return 'rgba(255,255,255,0.1)';
-        }
-        function escapeHtml(unsafe) {
-            if (!unsafe) return '';
-            return unsafe.toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
         }
 
         // ── MATERIAL GROUPING: Group items that share the same material ──
@@ -609,54 +557,71 @@ async function loadSampling() {
 
 // ── PANEL KONTAINER ──
 window.openShip = async function(rawName, cleanName, jumpTo) {
-    currentShipRaw = rawName; currentShipClean = cleanName;
+    currentShipRaw = rawName;
+    currentShipClean = cleanName;
+    window.currentShipRaw = rawName;
+    window.currentShipClean = cleanName;
     document.getElementById('panel-ship-title').textContent = cleanName;
     document.getElementById('app-bar-title').textContent = cleanName;
-    
+
     const btnDelete = document.getElementById('btn-delete-ship');
     if (btnDelete) {
         if (currentProfile?.role === 'admin') btnDelete.classList.remove('hidden');
         else btnDelete.classList.add('hidden');
     }
-    
+
     openPanel('panel-containers');
     const content = document.getElementById('container-list-content');
     showLoading(content, 'Memuat Kontainer...');
     try {
-        const data = await fetchAllRows('penerimaan_kapal', 'nomor_kontainer, status_inspeksi, tanggal_inspeksi', { nama_file: rawName });
-        if (!data || data.length === 0) { showEmpty(content, 'inventory_2', 'Tidak ada kontainer.'); return; }
-        const cmap = new Map();
-        for (const row of data) {
-            const cn = row.nomor_kontainer?.trim() || 'Tanpa Kontainer';
-            if (!cmap.has(cn)) cmap.set(cn, { name:cn, totalItems:0, completedItems:0, latestDate: new Date(0) });
-            const c = cmap.get(cn); c.totalItems++;
-            const s = row.status_inspeksi || '';
-            if (s==='Sesuai'||s==='Tidak Sesuai'||s==='Tidak Perlu Dicek') c.completedItems++;
-            if (row.tanggal_inspeksi) { try { const d=new Date(row.tanggal_inspeksi.replace(/(Z|\+00:00|\+00)$/i,'')); if(d>c.latestDate) c.latestDate=d; } catch(_){} }
+        const rpcRows = await fetchContainersByShip(supabase, rawName);
+        if (!rpcRows || rpcRows.length === 0) {
+            showEmpty(content, 'inventory_2', 'Tidak ada kontainer.');
+            return;
         }
-        const containers = Array.from(cmap.values()).sort((a,b) => {
-            const af=a.totalItems>0&&a.totalItems===a.completedItems, bf=b.totalItems>0&&b.totalItems===b.completedItems;
-            if(af&&!bf) return -1; if(!af&&bf) return 1; return b.latestDate-a.latestDate;
+        const containers = rpcRows.map(row => ({
+            name: row.nomor_kontainer || 'Tanpa Kontainer',
+            totalItems: Number(row.total_items) || 0,
+            completedItems: Number(row.completed_items) || 0,
+            latestDate: row.latest_inspection_at ? (parseLocalDate(row.latest_inspection_at) || new Date(0)) : new Date(0)
+        })).sort((a, b) => {
+            const af = a.totalItems > 0 && a.totalItems === a.completedItems;
+            const bf = b.totalItems > 0 && b.totalItems === b.completedItems;
+            if (af && !bf) return -1;
+            if (!af && bf) return 1;
+            return b.latestDate - a.latestDate;
         });
-        let html = '<div class="flex flex-col gap-3">';
-        for (const c of containers) {
-            const pct = c.totalItems>0?Math.round((c.completedItems/c.totalItems)*100):0;
-            const bc = pct===100?'#4ade80':pct>0?'#33a9ff':'rgba(255,255,255,0.15)';
-            const bg = pct===100?'rgba(74,222,128,0.12)':pct>0?'rgba(51,169,255,0.12)':'rgba(170,199,255,0.08)';
-            const col = pct===100?'#4ade80':pct>0?'#33a9ff':'#aac7ff';
-            const ds = c.latestDate>new Date(0) ? c.latestDate.toLocaleDateString('id-ID',{day:'2-digit',month:'2-digit',year:'numeric'})+' '+c.latestDate.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}) : 'Belum diupdate';
-            const nameEsc = c.name.replace(/'/g,"\\'");
-            html += `<div class="glass-card p-4 flex items-center gap-4 cursor-pointer active:scale-[0.98] transition-transform" onclick="openContainer('${nameEsc}')"><div class="w-12 h-12 rounded-xl flex items-center justify-center shrink-0" style="background:${bg}"><span class="material-symbols-outlined text-[24px]" style="color:${col}">inventory_2</span></div><div class="flex-1 min-w-0"><p class="text-white font-bold text-[15px] truncate">${c.name}</p><p class="text-white/40 text-[11px] mt-0.5">${c.totalItems} Item</p><p class="text-white/30 text-[10px] mt-0.5">Update: ${ds}</p><div class="flex items-center gap-2 mt-2"><div class="flex-1 bg-white/10 rounded-full overflow-hidden" style="height:6px"><div class="h-full rounded-full" style="width:${pct}%;background:${bc}"></div></div><span class="font-bold text-[11px]" style="color:${col}">${pct}%</span></div><p class="text-white/30 text-[10px] mt-1">${c.completedItems}/${c.totalItems} item diinspeksi</p></div><span class="material-symbols-outlined text-white/20 text-[18px]">chevron_right</span></div>`;
-        }
-        html += '</div>';
-        content.innerHTML = html;
-        if (jumpTo) setTimeout(() => openContainer(jumpTo), 400);
-    } catch(err) { console.error(err); content.innerHTML = `<div class="text-red-400 p-4 text-center">${err.message}</div>`; }
+
+        const htmlChunks = containers.map((c, idx) => {
+            const pct = c.totalItems > 0 ? Math.round((c.completedItems / c.totalItems) * 100) : 0;
+            const bc = pct === 100 ? '#4ade80' : pct > 0 ? '#33a9ff' : 'rgba(255,255,255,0.15)';
+            const bg = pct === 100 ? 'rgba(74,222,128,0.12)' : pct > 0 ? 'rgba(51,169,255,0.12)' : 'rgba(170,199,255,0.08)';
+            const col = pct === 100 ? '#4ade80' : pct > 0 ? '#33a9ff' : '#aac7ff';
+            const ds = c.latestDate > new Date(0)
+                ? c.latestDate.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' + c.latestDate.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+                : 'Belum diupdate';
+            return `<div class="glass-card container-card p-4 flex items-center gap-4 cursor-pointer active:scale-[0.98] transition-transform" data-cont-idx="${idx}"><div class="w-12 h-12 rounded-xl flex items-center justify-center shrink-0" style="background:${bg}"><span class="material-symbols-outlined text-[24px]" style="color:${col}">inventory_2</span></div><div class="flex-1 min-w-0"><p class="text-white font-bold text-[15px] truncate">${escapeHtml(c.name)}</p><p class="text-white/40 text-[11px] mt-0.5">${c.totalItems} Item</p><p class="text-white/30 text-[10px] mt-0.5">Update: ${escapeHtml(ds)}</p><div class="flex items-center gap-2 mt-2"><div class="flex-1 bg-white/10 rounded-full overflow-hidden" style="height:6px"><div class="h-full rounded-full" style="width:${pct}%;background:${bc}"></div></div><span class="font-bold text-[11px]" style="color:${col}">${pct}%</span></div><p class="text-white/30 text-[10px] mt-1">${c.completedItems}/${c.totalItems} item diinspeksi</p></div><span class="material-symbols-outlined text-white/20 text-[18px]">chevron_right</span></div>`;
+        });
+
+        content.innerHTML = `<div class="flex flex-col gap-3">${htmlChunks.join('')}</div>`;
+        content.querySelectorAll('.container-card[data-cont-idx]').forEach(card => {
+            card.addEventListener('click', () => {
+                const c = containers[Number(card.dataset.contIdx)];
+                if (c) window.openContainer(c.name);
+            });
+        });
+
+        if (jumpTo) setTimeout(() => window.openContainer(jumpTo), 400);
+    } catch (err) {
+        console.error(err);
+        content.innerHTML = `<div class="text-red-400 p-4 text-center">${escapeHtml(err.message)}</div>`;
+    }
 };
 
 // ── PANEL BARANG ──
 window.openContainer = async function(containerName) {
     currentContainer = containerName;
+    window.currentContainer = containerName;
     document.getElementById('panel-items-title').textContent = containerName;
     document.getElementById('panel-items-subtitle').textContent = currentShipClean;
     
@@ -683,15 +648,6 @@ window.openContainer = async function(containerName) {
         function sc(s) {
             if(s==='Sesuai') return '#6ee7b7'; if(s==='Tidak Sesuai') return '#f87171';
             if(s==='Tidak Perlu Dicek') return '#e0e2ed'; return 'rgba(255,255,255,0.1)';
-        }
-        function escapeHtml(unsafe) {
-            if (!unsafe) return '';
-            return unsafe.toString()
-                 .replace(/&/g, "&amp;")
-                 .replace(/</g, "&lt;")
-                 .replace(/>/g, "&gt;")
-                 .replace(/"/g, "&quot;")
-                 .replace(/'/g, "&#039;");
         }
         window.currentItemsData = data;
         let html = '<div class="flex flex-col gap-4 pb-10">';
@@ -863,10 +819,6 @@ window.openInspection = function(index) {
     window.existingPhotos = photos;
     window.newPhotoFiles = [];
 
-    function escapeHtml(unsafe) {
-        if (!unsafe) return '';
-        return unsafe.toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
-    }
     const safeNama = escapeHtml(item.nama_material || 'Tanpa Nama');
     const safeKet = escapeHtml(item.keterangan || '');
     
@@ -1074,20 +1026,16 @@ window.compressImage = function(file) {
 };
 
 window.handlePhotoSelect = async function(event) {
-    const files = Array.from(event.target.files);
-    
-    // Tampilkan loading sementara di UI
+    const files = Array.from(event.target.files || []);
     const container = document.getElementById('inspeksi-photos-preview');
-    if(container && files.length > 0) container.innerHTML = '<p class="text-white/50 text-[12px] italic animate-pulse">Memproses gambar...</p>';
-
-    for (let file of files) {
-        if (file.type.startsWith('image/')) {
-            const compressed = await compressImage(file);
-            window.newPhotoFiles.push(compressed);
-        } else {
-            window.newPhotoFiles.push(file);
-        }
+    if (container && files.length > 0) {
+        container.innerHTML = '<p class="text-white/50 text-[12px] italic animate-pulse">Memproses gambar...</p>';
     }
+
+    const processed = await Promise.all(
+        files.map(file => (file.type.startsWith('image/') ? compressImage(file) : Promise.resolve(file)))
+    );
+    window.newPhotoFiles.push(...processed);
     renderPhotosPreview();
 };
 
@@ -1159,20 +1107,26 @@ window.submitInspection = async function() {
     try {
         let allPhotoUrls = [...window.existingPhotos];
         
-        // Upload new photos
+        // Upload new photos in parallel
         if (window.newPhotoFiles.length > 0) {
-            const itemForPhotoName = window.isBulkInspection 
-                ? window.currentItemsData[Array.from(window.bulkSelectedItems)[0]] 
+            const itemForPhotoName = window.isBulkInspection
+                ? window.currentItemsData[Array.from(window.bulkSelectedItems)[0]]
                 : window.currentInspectionItem;
-                
-            for (let i = 0; i < window.newPhotoFiles.length; i++) {
-                const file = window.newPhotoFiles[i];
-                const fileName = `${Date.now()}_${itemForPhotoName.nomor_kontainer}_${i}.jpg`;
-                const { error: uploadErr } = await supabase.storage.from('inspeksi_foto').upload(`inspeksi/${fileName}`, file, { cacheControl: '3600', upsert: true });
-                if (uploadErr) throw uploadErr;
-                const publicUrl = supabase.storage.from('inspeksi_foto').getPublicUrl(`inspeksi/${fileName}`).data.publicUrl;
-                allPhotoUrls.push(publicUrl);
-            }
+            const ts = Date.now();
+            const safeCont = (itemForPhotoName?.nomor_kontainer || 'kontainer').replace(/[^a-zA-Z0-9_-]/g, '_');
+
+            const uploadedUrls = await Promise.all(
+                window.newPhotoFiles.map(async (file, i) => {
+                    const fileName = `${ts}_${safeCont}_${i}.jpg`;
+                    const storagePath = `inspeksi/${fileName}`;
+                    const { error: uploadErr } = await supabase.storage
+                        .from('inspeksi_foto')
+                        .upload(storagePath, file, { cacheControl: '3600', upsert: true });
+                    if (uploadErr) throw uploadErr;
+                    return supabase.storage.from('inspeksi_foto').getPublicUrl(storagePath).data.publicUrl;
+                })
+            );
+            allPhotoUrls.push(...uploadedUrls);
         }
 
         // Update DB
@@ -1204,57 +1158,51 @@ window.submitInspection = async function() {
         };
 
         if (window.isBulkInspection) {
-            // BULK UPDATE
-            const updatePromises = [];
+            // BULK UPDATE (grouped by identical payload using .in('id', ids))
             const selectedIndexes = Array.from(window.bulkSelectedItems);
-            
+            const payloadGroups = new Map();
+
             for (let i = 0; i < selectedIndexes.length; i++) {
                 const originalIndex = selectedIndexes[i];
                 const item = window.currentItemsData[originalIndex];
-                
-                const currentUpdate = { ...updatePayloadBase, keterangan: getNewKeterangan(item) };
-                
-                const p = supabase.from('penerimaan_kapal').update(currentUpdate).eq('id', item.id);
-                updatePromises.push(p);
+                const ket = getNewKeterangan(item);
+                const targetIds = item.ids && item.ids.length > 0 ? item.ids : [item.id];
 
-                if (window.globalDataCache) {
-                    const cacheIdx = window.globalDataCache.findIndex(r => r.id === item.id);
-                    if (cacheIdx !== -1) window.globalDataCache[cacheIdx] = { ...window.globalDataCache[cacheIdx], ...currentUpdate };
-                }
+                if (!payloadGroups.has(ket)) payloadGroups.set(ket, []);
+                payloadGroups.get(ket).push(...targetIds);
 
+                const currentUpdate = { ...updatePayloadBase, keterangan: ket };
                 const updatedItem = { ...item, ...currentUpdate };
-                setTimeout(() => window.pushToWecom(null, updatedItem, originalIndex), i * 200 + 100); 
+                setTimeout(() => window.pushToWecom(null, updatedItem, originalIndex), i * 200 + 100);
             }
-            await Promise.all(updatePromises);
-            
+
+            const updatePromises = Array.from(payloadGroups.entries()).map(([ket, ids]) =>
+                supabase.from('penerimaan_kapal')
+                    .update({ ...updatePayloadBase, keterangan: ket })
+                    .in('id', ids)
+            );
+            const results = await Promise.all(updatePromises);
+            for (const res of results) {
+                if (res.error) throw res.error;
+            }
+
             window.bulkSelectedItems.clear();
             window.updateBulkUI();
         } else {
             // SINGLE UPDATE
             const item = window.currentInspectionItem;
             const currentUpdate = { ...updatePayloadBase, keterangan: getNewKeterangan(item) };
-            
+
             let dbError = null;
             if (item.ids && item.ids.length > 0) {
                 const { error } = await supabase.from('penerimaan_kapal').update(currentUpdate).in('id', item.ids);
                 dbError = error;
-                if (!dbError && window.globalDataCache) {
-                    item.ids.forEach(id => {
-                        const cacheIdx = window.globalDataCache.findIndex(r => r.id === id);
-                        if (cacheIdx !== -1) window.globalDataCache[cacheIdx] = { ...window.globalDataCache[cacheIdx], ...currentUpdate };
-                    });
-                }
             } else {
                 const { error } = await supabase.from('penerimaan_kapal').update(currentUpdate).eq('id', item.id);
                 dbError = error;
-                if (!dbError && window.globalDataCache) {
-                    const cacheIdx = window.globalDataCache.findIndex(r => r.id === item.id);
-                    if (cacheIdx !== -1) window.globalDataCache[cacheIdx] = { ...window.globalDataCache[cacheIdx], ...currentUpdate };
-                }
             }
             if (dbError) throw dbError;
-            
-            // Auto push ke WeCom setelah berhasil simpan (fire and forget)
+
             const updatedItem = { ...item, ...currentUpdate };
             setTimeout(() => pushToWecom(null, updatedItem), 100);
         }
@@ -1310,28 +1258,25 @@ window.bulkSetPerluSampling = async function() {
             id_staf: currentProfile?.id_number || '',
             nama_staf: currentProfile?.nama || window.currentUser?.email || ''
         };
-        
-        const updatePromises = [];
+
         const selectedIndexes = Array.from(window.bulkSelectedItems);
-        
+        const idsToUpdate = [];
+
         for (let i = 0; i < selectedIndexes.length; i++) {
             const originalIndex = selectedIndexes[i];
             const item = window.currentItemsData[originalIndex];
-            
-            const currentUpdate = { ...updatePayloadBase };
-            
-            const p = supabase.from('penerimaan_kapal').update(currentUpdate).eq('id', item.id);
-            updatePromises.push(p);
-
-            if (window.globalDataCache) {
-                const cacheIdx = window.globalDataCache.findIndex(r => r.id === item.id);
-                if (cacheIdx !== -1) window.globalDataCache[cacheIdx] = { ...window.globalDataCache[cacheIdx], ...currentUpdate };
-            }
-
-            const updatedItem = { ...item, ...currentUpdate };
-            setTimeout(() => { if (typeof window.pushToWecom === 'function') window.pushToWecom(null, updatedItem, originalIndex); }, i * 200 + 100); 
+            if (!item) continue;
+            idsToUpdate.push(item.id);
+            const updatedItem = { ...item, ...updatePayloadBase };
+            setTimeout(() => { if (typeof window.pushToWecom === 'function') window.pushToWecom(null, updatedItem, originalIndex); }, i * 200 + 100);
         }
-        await Promise.all(updatePromises);
+
+        if (idsToUpdate.length > 0) {
+            const { error } = await supabase.from('penerimaan_kapal')
+                .update(updatePayloadBase)
+                .in('id', idsToUpdate);
+            if (error) throw error;
+        }
         
         window.bulkSelectedItems.clear();
         window.updateBulkUI();
@@ -1418,10 +1363,11 @@ window.pushToWecom = async function(btnElement, itemData, specificItemIndex = nu
 // ── PROFIL ──
 function loadProfileUI() {
     const el = document.getElementById('tab-profil');
-    const nama = currentProfile?.nama || currentUser?.email || 'Tanpa Nama';
-    const idNum = currentProfile?.id_number || '-';
-    const role = (currentProfile?.role || 'staf').toUpperCase();
-    const avatar = currentUser?.user_metadata?.avatar_url;
+    const nama = escapeHtml(currentProfile?.nama || currentUser?.email || 'Tanpa Nama');
+    const idNum = escapeHtml(currentProfile?.id_number || '-');
+    const role = escapeHtml((currentProfile?.role || 'staf').toUpperCase());
+    const avatarRaw = currentUser?.user_metadata?.avatar_url;
+    const avatar = (typeof avatarRaw === 'string' && /^https?:\/\//i.test(avatarRaw)) ? escapeHtml(avatarRaw) : '';
     const isLight = document.documentElement.classList.contains('light-theme');
     const themeIcon = isLight ? 'dark_mode' : 'light_mode';
     const themeColor = isLight ? 'text-indigo-400' : 'text-yellow-500';
@@ -1521,11 +1467,6 @@ window.openBulkInspection = function() {
     
     window.existingPhotos = [];
     window.newPhotoFiles = [];
-    
-    function escapeHtml(unsafe) {
-        if (!unsafe) return '';
-        return unsafe.toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
-    }
 
     let detailHTML = '';
     const selectedIndexes = Array.from(window.bulkSelectedItems);
@@ -1652,32 +1593,37 @@ async function loadUsersMobile() {
         return;
     }
     
-    let html = '';
-    for (const u of data) {
+    const htmlChunks = data.map((u, idx) => {
         const isAdmin = u.role === 'admin';
         const isSelf = u.id === currentUser.id;
-        
-        html += `
-        <div class="glass-card p-4 flex flex-col gap-3">
+        return `
+        <div class="glass-card p-4 flex flex-col gap-3" data-user-idx="${idx}">
             <div class="flex justify-between items-start">
                 <div>
-                    <h4 class="text-white font-bold text-[15px]">${u.nama || 'Tanpa Nama'}</h4>
-                    <p class="text-white/50 text-[12px]">${u.email}</p>
+                    <h4 class="text-white font-bold text-[15px]">${escapeHtml(u.nama || 'Tanpa Nama')}</h4>
+                    <p class="text-white/50 text-[12px]">${escapeHtml(u.email || '')}</p>
                 </div>
                 <span class="px-3 py-1 rounded-full text-[11px] font-bold ${isAdmin ? 'bg-primary-container text-on-primary-container' : 'bg-white/10 text-white'}">${isAdmin ? 'Admin' : 'Staff'}</span>
             </div>
             ${!isSelf ? `
             <div class="flex gap-2 mt-2">
-                <button onclick="window.changeRoleMobile('${u.id}', '${u.nama}', '${u.role}')" class="flex-1 py-2 rounded-xl text-[12px] font-bold bg-blue-500/20 text-blue-400 active:bg-blue-500/30 border border-blue-500/30">Ubah Role</button>
-                <button onclick="window.resetPasswordMobile('${u.id}', '${u.nama}')" class="flex-1 py-2 rounded-xl text-[12px] font-bold bg-orange-500/20 text-orange-400 active:bg-orange-500/30 border border-orange-500/30">Reset Pass</button>
-                <button onclick="window.deleteUserMobile('${u.id}', '${u.nama}')" class="flex-1 py-2 rounded-xl text-[12px] font-bold bg-red-500/20 text-red-400 active:bg-red-500/30 border border-red-500/30">Hapus</button>
+                <button type="button" data-action="role" class="flex-1 py-2 rounded-xl text-[12px] font-bold bg-blue-500/20 text-blue-400 active:bg-blue-500/30 border border-blue-500/30">Ubah Role</button>
+                <button type="button" data-action="reset" class="flex-1 py-2 rounded-xl text-[12px] font-bold bg-orange-500/20 text-orange-400 active:bg-orange-500/30 border border-orange-500/30">Reset Pass</button>
+                <button type="button" data-action="delete" class="flex-1 py-2 rounded-xl text-[12px] font-bold bg-red-500/20 text-red-400 active:bg-red-500/30 border border-red-500/30">Hapus</button>
             </div>
             ` : '<div class="mt-2 text-white/30 text-[11px] italic">Ini adalah akun Anda saat ini</div>'}
         </div>
         `;
-    }
-    
-    listEl.innerHTML = html;
+    });
+
+    listEl.innerHTML = htmlChunks.join('');
+    listEl.querySelectorAll('[data-user-idx]').forEach(card => {
+        const u = data[Number(card.dataset.userIdx)];
+        if (!u) return;
+        card.querySelector('[data-action="role"]')?.addEventListener('click', () => window.changeRoleMobile(u.id, u.nama || 'Tanpa Nama', u.role));
+        card.querySelector('[data-action="reset"]')?.addEventListener('click', () => window.resetPasswordMobile(u.id, u.nama || 'Tanpa Nama'));
+        card.querySelector('[data-action="delete"]')?.addEventListener('click', () => window.deleteUserMobile(u.id, u.nama || 'Tanpa Nama'));
+    });
 }
 
 window.openMobileModal = function(htmlContent) {
@@ -1745,13 +1691,15 @@ window.deleteUserMobile = async function(uid, nama) {
 window.resetPasswordMobile = function(uid, nama) {
     openMobileModal(`
         <h3 class="text-white font-bold text-lg mb-4">Reset Password</h3>
-        <p class="text-white/70 text-sm mb-4">Masukkan password baru untuk <b>${nama}</b>:</p>
+        <p class="text-white/70 text-sm mb-4">Masukkan password baru untuk <b>${escapeHtml(nama)}</b>:</p>
         <input type="password" id="mu-new-pass" placeholder="Password Baru (Min 6)" class="w-full bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white outline-none focus:border-white/40 mb-4">
         <div class="flex gap-2">
-            <button onclick="closeMobileModal()" class="flex-1 py-3 rounded-xl font-bold text-white/70 active:bg-white/10">Batal</button>
-            <button onclick="submitResetPassMobile('${uid}', this)" class="flex-1 py-3 rounded-xl font-bold bg-orange-500 text-white active:bg-orange-600">Reset</button>
+            <button type="button" id="btn-cancel-reset-mobile" class="flex-1 py-3 rounded-xl font-bold text-white/70 active:bg-white/10">Batal</button>
+            <button type="button" id="btn-confirm-reset-mobile" class="flex-1 py-3 rounded-xl font-bold bg-orange-500 text-white active:bg-orange-600">Reset</button>
         </div>
     `);
+    document.getElementById('btn-cancel-reset-mobile')?.addEventListener('click', window.closeMobileModal);
+    document.getElementById('btn-confirm-reset-mobile')?.addEventListener('click', (e) => window.submitResetPassMobile(uid, e.currentTarget));
 };
 
 window.submitResetPassMobile = async function(uid, btn) {

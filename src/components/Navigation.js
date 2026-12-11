@@ -628,65 +628,90 @@ export function renderNavigation() {
             logoutBtn.parentNode.replaceChild(newBtn, logoutBtn);
             newBtn.addEventListener('click', logout);
         }
-        
-        // Show user management if admin
-        import('../supabaseClient.js').then(({ supabase }) => {
-            if (supabase) {
-                supabase.auth.getUser().then(({ data: { user } }) => {
-                    if (user) {
-                        supabase.from('profiles').select('*').eq('id', user.id).single().then(({data}) => {
-                            if (data) {
-                                if (data.role === 'admin') {
-                                    const userNav = document.getElementById('nav-user-management');
-                                    if (userNav) userNav.style.display = 'flex';
-                                    
-                                    const bottomUserNav = document.getElementById('bottom-nav-user-management');
-                                    if (bottomUserNav) bottomUserNav.style.display = 'flex';
 
-                                    // Show Admin Only Settings
-                                    const adminSettings = document.getElementById('admin-only-settings');
-                                    if (adminSettings) adminSettings.style.display = 'flex';
-                                    
-                                    const roleEl = document.getElementById('settings-profile-role');
-                                    if (roleEl) roleEl.textContent = 'ADMINISTRATOR';
-                                } else {
-                                    const roleEl = document.getElementById('settings-profile-role');
-                                    if (roleEl) roleEl.textContent = 'STAF OPERASIONAL';
-                                }
-                                if (data.nama) {
-                                    const nameEl = document.getElementById('settings-profile-name');
-                                    if (nameEl) nameEl.textContent = data.nama;
-                                }
-                                if (data.avatar_url) {
-                                    const url = `${supabase.storage.from('avatars').getPublicUrl(data.avatar_url).data.publicUrl}?t=${new Date().getTime()}`;
-                                    const imgEl = document.getElementById('settings-avatar-img');
-                                    const iconEl = document.getElementById('settings-avatar-icon');
-                                    const tbImgEl = document.getElementById('btn-open-settings-img');
-                                    const tbIconEl = document.getElementById('btn-open-settings-icon');
-                                    if(imgEl) { imgEl.src = url; imgEl.classList.remove('hidden'); }
-                                    if(iconEl) iconEl.classList.add('hidden');
-                                    if(tbImgEl) { tbImgEl.src = url; tbImgEl.classList.remove('hidden'); }
-                                    if(tbIconEl) tbIconEl.classList.add('hidden');
-                                }
-                            }
-                        });
-                        
-                        // Link Google
-                        const btnLinkGoogle = document.getElementById('btn-link-google');
-                        if (btnLinkGoogle) {
-                            const isGoogleLinked = user.identities?.some(id => id.provider === 'google');
-                            if (isGoogleLinked) {
-                                const span = btnLinkGoogle.querySelector('span');
-                                if (span) span.textContent = 'Akun Google Tertaut';
-                                btnLinkGoogle.classList.add('opacity-50', 'pointer-events-none');
-                            } else {
-                                btnLinkGoogle.addEventListener('click', async () => {
-                                    await supabase.auth.linkIdentity({ provider: 'google' });
-                                });
-                            }
-                        }
-                    }
+        const applyProfileToUI = (data) => {
+            if (!data) return;
+            if (data.role === 'admin') {
+                const userNav = document.getElementById('nav-user-management');
+                if (userNav) userNav.style.display = 'flex';
+
+                const bottomUserNav = document.getElementById('bottom-nav-user-management');
+                if (bottomUserNav) bottomUserNav.style.display = 'flex';
+
+                const adminSettings = document.getElementById('admin-only-settings');
+                if (adminSettings) adminSettings.style.display = 'flex';
+
+                const roleEl = document.getElementById('settings-profile-role');
+                if (roleEl) roleEl.textContent = 'ADMINISTRATOR';
+            } else {
+                const roleEl = document.getElementById('settings-profile-role');
+                if (roleEl) roleEl.textContent = 'STAF OPERASIONAL';
+            }
+            if (data.nama) {
+                const nameEl = document.getElementById('settings-profile-name');
+                if (nameEl) nameEl.textContent = data.nama;
+            }
+            if (data.avatar_url) {
+                import('../supabaseClient.js').then(({ supabase }) => {
+                    if (!supabase) return;
+                    const url = `${supabase.storage.from('avatars').getPublicUrl(data.avatar_url).data.publicUrl}?t=${Date.now()}`;
+                    const imgEl = document.getElementById('settings-avatar-img');
+                    const iconEl = document.getElementById('settings-avatar-icon');
+                    const tbImgEl = document.getElementById('btn-open-settings-img');
+                    const tbIconEl = document.getElementById('btn-open-settings-icon');
+                    if (imgEl) { imgEl.src = url; imgEl.classList.remove('hidden'); }
+                    if (iconEl) iconEl.classList.add('hidden');
+                    if (tbImgEl) { tbImgEl.src = url; tbImgEl.classList.remove('hidden'); }
+                    if (tbIconEl) tbIconEl.classList.add('hidden');
                 });
+            }
+        };
+
+        // Terapkan profil dari cache localStorage terlebih dahulu (0ms)
+        try {
+            const cachedProfile = JSON.parse(localStorage.getItem('userProfile') || 'null');
+            if (cachedProfile) applyProfileToUI(cachedProfile);
+        } catch (e) {}
+        window.addEventListener('app:profileLoaded', () => {
+            try {
+                const cachedProfile = JSON.parse(localStorage.getItem('userProfile') || 'null');
+                if (cachedProfile) applyProfileToUI(cachedProfile);
+            } catch (e) {}
+        });
+
+        import('../supabaseClient.js').then(async ({ supabase }) => {
+            if (!supabase) return;
+            const { data: { session } } = await supabase.auth.getSession();
+            const user = session?.user;
+            if (!user) return;
+
+            // Hanya query profiles jika belum ada di cache localStorage untuk user ini
+            let hasCached = false;
+            try {
+                const cached = JSON.parse(localStorage.getItem('userProfile') || 'null');
+                hasCached = Boolean(cached && cached.id === user.id);
+            } catch (e) {}
+
+            if (!hasCached) {
+                const { data } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+                if (data) {
+                    localStorage.setItem('userProfile', JSON.stringify(data));
+                    applyProfileToUI(data);
+                }
+            }
+
+            const btnLinkGoogle = document.getElementById('btn-link-google');
+            if (btnLinkGoogle) {
+                const isGoogleLinked = user.identities?.some(id => id.provider === 'google');
+                if (isGoogleLinked) {
+                    const span = btnLinkGoogle.querySelector('span');
+                    if (span) span.textContent = 'Akun Google Tertaut';
+                    btnLinkGoogle.classList.add('opacity-50', 'pointer-events-none');
+                } else {
+                    btnLinkGoogle.addEventListener('click', async () => {
+                        await supabase.auth.linkIdentity({ provider: 'google' });
+                    });
+                }
             }
         }).catch(err => {
             console.log('supabaseClient.js not loaded:', err);
@@ -753,7 +778,7 @@ function highlightActiveLinks(path) {
 // ============================================================
 // SPA Router — intercepts ALL internal links, swaps <main> only
 // ============================================================
-const SPA_PAGES = ['dashboard.html', 'kelola_kapal.html', 'user_management.html', 'staff_dashboard.html'];
+const SPA_PAGES = ['dashboard.html', 'kelola_kapal.html', 'sampling.html', 'user_management.html', 'staff_dashboard.html'];
 
 function isSPALink(href) {
     if (!href) return false;
