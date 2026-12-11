@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -16,6 +17,7 @@ class OverviewTab extends StatefulWidget {
 
 class _OverviewTabState extends State<OverviewTab> {
   RealtimeChannel? _realtimeChannel;
+  Timer? _realtimeDebounce;
   bool _isLoading = true;
 
   // Pie Chart Data
@@ -44,14 +46,17 @@ class _OverviewTabState extends State<OverviewTab> {
           schema: 'public',
           table: 'penerimaan_kapal',
           callback: (payload) {
-            print('Realtime update received in OverviewTab: ${payload.toString()}');
-            _fetchOverviewData();
+            _realtimeDebounce?.cancel();
+            _realtimeDebounce = Timer(const Duration(milliseconds: 1500), () {
+              if (mounted) _fetchOverviewData();
+            });
           })
       ..subscribe();
   }
   
   @override
   void dispose() {
+    _realtimeDebounce?.cancel();
     _realtimeChannel?.unsubscribe();
     super.dispose();
   }
@@ -65,86 +70,41 @@ class _OverviewTabState extends State<OverviewTab> {
     }
 
     try {
-      // Fetch up to 2000 items to get a good picture of the data
-      // For a real production app, we should use a backend RPC call or aggregation view.
-      List<dynamic> allRows = [];
-      int from = 0;
-      const int limit = 1000;
-      bool hasMore = true;
-
-      while (hasMore) {
-        final response = await supabase
-            .from('penerimaan_kapal')
-            .select('nama_file, nomor_kontainer, status_inspeksi, tanggal_inspeksi, created_at')
-            .range(from, from + limit - 1);
-            
-        final List<dynamic> data = response;
-        allRows.addAll(data);
-
-        if (data.length < limit) {
-          hasMore = false;
-        } else {
-          from += limit;
-        }
-      }
+      final response = await supabase.rpc('get_container_summaries');
+      final List<dynamic> summaryRows = response as List<dynamic>;
 
       Map<String, Map<String, dynamic>> containerMap = {};
 
-      for (var row in allRows) {
+      for (var row in summaryRows) {
         final file = row['nama_file']?.toString() ?? 'Tanpa File';
-        final noKontainer =
-            row['nomor_kontainer']?.toString() ?? 'Tanpa Kontainer';
+        final noKontainer = row['nomor_kontainer']?.toString() ?? 'Tanpa Kontainer';
         final key = '${file}_${noKontainer}';
 
-        if (!containerMap.containsKey(key)) {
-          containerMap[key] = {
-            'file': file,
-            'kontainer': noKontainer,
-            'tipe': row['tipe']?.toString() ?? '',
-            'totalItems': 0,
-            'inspectedItems': 0,
-            'latestUpdate': null,
-          };
-        }
-
-        containerMap[key]!['totalItems'] =
-            (containerMap[key]!['totalItems'] as int) + 1;
-
-        final status = row['status_inspeksi']?.toString() ?? '';
-        
-        if (row['created_at'] != null) {
+        DateTime? latestUpdate;
+        if (row['latest_created_at'] != null) {
           try {
-            final createDate = DateTime.parse(row['created_at'].toString()).toLocal();
-            final currentLatest = containerMap[key]!['latestUpdate'] as DateTime?;
-            if (currentLatest == null || createDate.isAfter(currentLatest)) {
-              containerMap[key]!['latestUpdate'] = createDate;
+            latestUpdate = DateTime.parse(row['latest_created_at'].toString()).toLocal();
+          } catch (_) {}
+        }
+        if (row['latest_inspection_at'] != null) {
+          try {
+            final itemDate = DateTime.parse(
+              row['latest_inspection_at'].toString().replaceAll(RegExp(r'(Z|\+00:00|\+00)$'), ''),
+            ).toLocal();
+            if (latestUpdate == null || itemDate.isAfter(latestUpdate)) {
+              latestUpdate = itemDate;
             }
-          } catch (e) {
-            // ignore
-          }
+          } catch (_) {}
         }
 
-        // Note: Do not ignore 'Belum Diupdate' here to match Web Dashboard logic
-        if (status != '' &&
-            status != 'Menunggu Inspeksi' &&
-            status != '-') {
-          containerMap[key]!['inspectedItems'] =
-              (containerMap[key]!['inspectedItems'] as int) + 1;
-
-          if (row['tanggal_inspeksi'] != null) {
-            try {
-              final itemDate =
-                  DateTime.parse(row['tanggal_inspeksi'].toString().replaceAll(RegExp(r'(Z|\+00:00|\+00)$'), '')).toLocal();
-              final currentLatest =
-                  containerMap[key]!['latestUpdate'] as DateTime?;
-              if (currentLatest == null || itemDate.isAfter(currentLatest)) {
-                containerMap[key]!['latestUpdate'] = itemDate;
-              }
-            } catch (e) {
-              // ignore
-            }
-          }
-        }
+        containerMap[key] = {
+          'file': file,
+          'kontainer': noKontainer,
+          'tipe': '',
+          'totalItems': (row['total_items'] as num?)?.toInt() ?? 0,
+          'inspectedItems': (row['inspected_items'] as num?)?.toInt() ?? 0,
+          'latestUpdate': latestUpdate,
+        };
       }
 
       int total = containerMap.length;

@@ -251,8 +251,9 @@ class _InspectionPageState extends State<InspectionPage>
       final noKontainer = widget.nomorKontainer;
       final photosToShare = List<String>.from(allPhotoUrls);
 
-      // 2. BULK UPDATE KE DATABASE DULU (Tunggu sampai selesai)
-      for (var item in itemsToUpdate) {
+      // 2. BULK UPDATE KE DATABASE DALAM 1 REQUEST BATCH (Mengurangi lag & badai Realtime)
+      final itemIds = itemsToUpdate.map((item) => item['id']).toList();
+      if (itemIds.isNotEmpty) {
         try {
           await _supabase.from('penerimaan_kapal').update({
             'status_inspeksi': _status,
@@ -260,7 +261,7 @@ class _InspectionPageState extends State<InspectionPage>
             'tanggal_inspeksi': currentTimestamp,
             'id_staf': idStaf,
             'nama_staf': namaStaf,
-          }).eq('id', item['id']);
+          }).inFilter('id', itemIds);
         } catch (updateError) {
           debugPrint('Update dengan id_staf gagal, mencoba fallback: $updateError');
           try {
@@ -268,7 +269,7 @@ class _InspectionPageState extends State<InspectionPage>
               'status_inspeksi': _status,
               'foto_inspeksi': photosJson,
               'tanggal_inspeksi': currentTimestamp,
-            }).eq('id', item['id']);
+            }).inFilter('id', itemIds);
           } catch (fallbackError) {
             debugPrint('Fallback update juga gagal: $fallbackError');
             throw Exception('${AppLocale.t('error')}: $fallbackError');
@@ -397,13 +398,14 @@ class _InspectionPageState extends State<InspectionPage>
     final nav = Navigator.of(context);
 
     try {
-      // BULK UPDATE: Update semua baris yang dipilih menjadi 'Menunggu Inspeksi' dan foto kosong
-      for (var item in widget.selectedItems) {
+      // BULK UPDATE: Update semua baris yang dipilih menjadi 'Menunggu Inspeksi' dan foto kosong dalam 1 batch
+      final itemIds = widget.selectedItems.map((item) => item['id']).toList();
+      if (itemIds.isNotEmpty) {
         await _supabase.from('penerimaan_kapal').update({
           'status_inspeksi': 'Menunggu Inspeksi',
           'foto_inspeksi': '[]',
           'tanggal_inspeksi': null,
-        }).eq('id', item['id']);
+        }).inFilter('id', itemIds);
       }
 
       if (mounted) {

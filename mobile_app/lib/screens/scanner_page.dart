@@ -75,30 +75,12 @@ class _ScannerPageState extends State<ScannerPage> with RouteAware, TitleUpdater
         _statusMessage = AppLocale.t('searching_database');
       });
 
-      // Fetch distinct nama_material
-      final response = await supabase
-          .from('penerimaan_kapal')
-          .select('nama_material');
-          
-      final List<dynamic> data = response as List<dynamic>;
-      final Set<String> distinctMaterials = data
-          .map((e) => e['nama_material']?.toString() ?? '')
-          .where((e) => e.isNotEmpty)
-          .toSet();
-
-      final String lowerOcrText = text.toLowerCase();
-      String? matchedMaterial;
-
-      // Find the longest matching material name to avoid partial short matches
-      int longestMatchLength = 0;
-      for (final material in distinctMaterials) {
-        if (lowerOcrText.contains(material.toLowerCase())) {
-          if (material.length > longestMatchLength) {
-            longestMatchLength = material.length;
-            matchedMaterial = material;
-          }
-        }
-      }
+      // Cocokkan langsung di PostgreSQL melalui RPC (menghindari download semua baris & batas 1000 row)
+      final response = await supabase.rpc(
+        'match_material_from_ocr',
+        params: {'p_ocr_text': text},
+      );
+      final String? matchedMaterial = response?.toString();
 
       if (matchedMaterial != null) {
         if (!mounted) return;

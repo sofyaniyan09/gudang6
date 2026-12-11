@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../main.dart';
@@ -15,6 +16,7 @@ class ShipTab extends StatefulWidget {
 
 class _ShipTabState extends State<ShipTab> with RouteAware, TitleUpdater<ShipTab> {
   RealtimeChannel? _realtimeChannel;
+  Timer? _realtimeDebounce;
   @override
   String get pageTitle => AppLocale.t('fleet_list');
 
@@ -35,79 +37,47 @@ class _ShipTabState extends State<ShipTab> with RouteAware, TitleUpdater<ShipTab
           schema: 'public',
           table: 'penerimaan_kapal',
           callback: (payload) {
-            print('Realtime update received in ShipTab');
-            _fetchShips();
+            _realtimeDebounce?.cancel();
+            _realtimeDebounce = Timer(const Duration(milliseconds: 1500), () {
+              if (mounted) _fetchShips();
+            });
           })
       ..subscribe();
   }
   
   @override
   void dispose() {
+    _realtimeDebounce?.cancel();
     _realtimeChannel?.unsubscribe();
     super.dispose();
   }
 
   Future<void> _fetchShips() async {
     if (!mounted) return;
-    setState(() {
-      _isLoading = true;
-    });
+    if (_ships.isEmpty) {
+      setState(() {
+        _isLoading = true;
+      });
+    }
 
     try {
-      List<dynamic> allRows = [];
-      int from = 0;
-      const int limit = 1000;
-      bool hasMore = true;
+      final response = await supabase.rpc('get_ships_summary');
+      final List<dynamic> rows = response as List<dynamic>;
 
-      while (hasMore) {
-        final response = await supabase
-            .from('penerimaan_kapal')
-            .select('nama_file, nomor_kontainer, status_inspeksi')
-            .range(from, from + limit - 1);
-            
-        final List<dynamic> data = response;
-        allRows.addAll(data);
-
-        if (data.length < limit) {
-          hasMore = false;
-        } else {
-          from += limit;
-        }
-      }
-
-      final Map<String, Map<String, dynamic>> shipDataMap = {};
-
-      for (var row in allRows) {
+      final List<Map<String, dynamic>> uniqueShips = [];
+      for (var row in rows) {
         final rawName = row['nama_file']?.toString() ?? '';
         final cleanName = _cleanShipName(rawName);
-
         if (cleanName.isNotEmpty) {
-          if (!shipDataMap.containsKey(cleanName)) {
-            shipDataMap[cleanName] = {
-              'raw_nama_file': rawName,
-              'clean_name': cleanName,
-              'total_items': 0,
-              'inspected_items': 0,
-              'containers': <String>{},
-            };
-          }
-          
-          final map = shipDataMap[cleanName]!;
-          map['total_items'] = (map['total_items'] as int) + 1;
-          
-          final status = row['status_inspeksi']?.toString() ?? '';
-          if (status != '' && status != 'Menunggu Inspeksi' && status != '-') {
-            map['inspected_items'] = (map['inspected_items'] as int) + 1;
-          }
-          
-          final containerNo = row['nomor_kontainer']?.toString() ?? '';
-          if (containerNo.isNotEmpty) {
-            (map['containers'] as Set<String>).add(containerNo);
-          }
+          uniqueShips.add({
+            'raw_nama_file': rawName,
+            'clean_name': cleanName,
+            'total_items': (row['total_items'] as num?)?.toInt() ?? 0,
+            'inspected_items': (row['inspected_items'] as num?)?.toInt() ?? 0,
+            'total_containers': (row['total_containers'] as num?)?.toInt() ?? 0,
+          });
         }
       }
-      
-      final uniqueShips = shipDataMap.values.toList();
 
       if (mounted) {
         setState(() {
@@ -210,7 +180,7 @@ class _ShipTabState extends State<ShipTab> with RouteAware, TitleUpdater<ShipTab
                                             ),
                                             SizedBox(height: 6),
                                             Text(
-                                              '${(ship['containers'] as Set<String>).length} ${AppLocale.t('container')}',
+                                              '${ship['total_containers'] ?? 0} ${AppLocale.t('container')}',
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 color: Theme.of(context).colorScheme.onSurface

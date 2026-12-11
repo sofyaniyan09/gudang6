@@ -52,61 +52,34 @@ class _ContainersPageState extends State<ContainersPage> with RouteAware, TitleU
     });
 
     try {
-      List<dynamic> allData = [];
-      bool hasMore = true;
-      int from = 0;
-      const int limit = 1000;
-
-      while (hasMore) {
-        final response = await supabase
-            .from('penerimaan_kapal')
-            .select('nomor_kontainer, status_inspeksi, tanggal_inspeksi')
-            .eq('nama_file', widget.namaFile)
-            .range(from, from + limit - 1);
-            
-        final List<dynamic> batch = response as List<dynamic>;
-        allData.addAll(batch);
-        from += limit;
-        if (batch.length < limit) {
-          hasMore = false;
-        }
-      }
+      final response = await supabase.rpc(
+        'get_containers_by_ship',
+        params: {'p_nama_file': widget.namaFile},
+      );
+      final List<dynamic> rows = response as List<dynamic>;
 
       final Map<String, Map<String, dynamic>> containerMap = {};
 
-      for (var row in allData) {
+      for (var row in rows) {
         var containerNo = row['nomor_kontainer']?.toString();
-        if (containerNo == null || containerNo.trim().isEmpty) {
+        if (containerNo == null || containerNo.trim().isEmpty || containerNo == 'Tanpa Kontainer') {
           containerNo = AppLocale.t('no_container');
         }
-        final status = row['status_inspeksi'] ?? 'Menunggu Inspeksi';
-        final tgl = row['tanggal_inspeksi'];
-
-        if (!containerMap.containsKey(containerNo)) {
-          containerMap[containerNo] = {
-            'nomor_kontainer': containerNo,
-            'tipe': '-',
-            'total_items': 0,
-            'completed_items': 0,
-            'latest_date': DateTime.fromMillisecondsSinceEpoch(0),
-          };
-        }
-
-        containerMap[containerNo]!['total_items'] += 1;
-        
-        if (status == 'Sesuai' || status == 'Tidak Sesuai' || status == 'Tidak Perlu Dicek') {
-          containerMap[containerNo]!['completed_items'] += 1;
-        }
-        
+        DateTime latestDate = DateTime.fromMillisecondsSinceEpoch(0);
+        final tgl = row['latest_inspection_at'];
         if (tgl != null) {
           try {
-            final parsedDate = DateTime.parse(tgl.toString().replaceAll(RegExp(r'(Z|\+00:00|\+00)$'), ''));
-            final currentMax = containerMap[containerNo]!['latest_date'] as DateTime;
-            if (parsedDate.isAfter(currentMax)) {
-              containerMap[containerNo]!['latest_date'] = parsedDate;
-            }
+            latestDate = DateTime.parse(tgl.toString().replaceAll(RegExp(r'(Z|\+00:00|\+00)$'), ''));
           } catch (_) {}
         }
+
+        containerMap[containerNo] = {
+          'nomor_kontainer': containerNo,
+          'tipe': '-',
+          'total_items': (row['total_items'] as num?)?.toInt() ?? 0,
+          'completed_items': (row['completed_items'] as num?)?.toInt() ?? 0,
+          'latest_date': latestDate,
+        };
       }
 
       if (mounted) {

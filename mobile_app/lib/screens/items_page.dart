@@ -413,7 +413,11 @@ class _ItemsPageState extends State<ItemsPage> with RouteAware, TitleUpdater<Ite
                                                 borderRadius: BorderRadius.circular(8),
                                                 border: Border.all(color: const Color(0xFFE5E7EB).withOpacity(0.2)),
                                                 image: DecorationImage(
-                                                  image: NetworkImage(photoUrls[idx]),
+                                                  image: ResizeImage(
+                                                    NetworkImage(photoUrls[idx]),
+                                                    width: 144,
+                                                    height: 144,
+                                                  ),
                                                   fit: BoxFit.cover,
                                                 ),
                                               ),
