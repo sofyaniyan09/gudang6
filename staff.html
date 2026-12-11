@@ -4,11 +4,21 @@
     <meta charset="utf-8"/>
     <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
     <title>Gudang 6 Mobile Portal</title>
+    <link rel="manifest" href="/manifest.json?v=3" />
+    <link rel="icon" type="image/png" href="/apple-touch-icon.png?v=3" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" />
+    <meta name="theme-color" content="#10131b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Gudang 6" />
     <script>
         (function () {
             if (localStorage.getItem('theme') === 'light') {
                 document.documentElement.classList.remove('dark');
                 document.documentElement.classList.add('light-theme');
+                var metaTheme = document.querySelector('meta[name="theme-color"]');
+                if (metaTheme) metaTheme.setAttribute('content', '#F8FAFC');
             }
         })();
     </script>

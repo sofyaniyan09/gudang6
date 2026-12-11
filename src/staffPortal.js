@@ -1602,6 +1602,8 @@ window.toggleTheme = function() {
     const htmlEl = document.documentElement;
     const isLight = htmlEl.classList.toggle('light-theme');
     htmlEl.classList.toggle('dark', !isLight);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', isLight ? '#F8FAFC' : '#10131b');
     
     // Save preference
     localStorage.setItem('theme', isLight ? 'light' : 'dark');
