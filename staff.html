@@ -10,7 +10,7 @@
     <meta name="theme-color" content="#10131b" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="apple-mobile-web-app-title" content="Gudang 6" />
     <script>
         (function () {
@@ -28,17 +28,27 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
     <link rel="stylesheet" href="/src/index.css"/>
     <style>
-        /* ── Outer canvas & dynamic mobile viewport ── */
+        /* ── Outer canvas & locked mobile PWA shell ── */
         html {
-            background: #07090f;
+            background: #10131b;
             height: 100%;
+            overflow: hidden;
         }
         body {
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
             background-color: #10131b !important;
             color: #e0e2ed !important;
             font-family: 'Inter', sans-serif;
-            height: 100vh;
-            height: 100dvh;
+            overscroll-behavior: none;
+        }
+        body::before {
+            display: none !important;
         }
 
         .material-symbols-outlined {
@@ -135,8 +145,8 @@
 
         html.light-theme .bg-\[\#10131B\],
         html.light-theme .bg-\[\#11141C\] { background-color: #F8FAFC !important; }
-        html.light-theme .bg-\[\#10131B\]\/80 { background-color: rgba(248, 250, 252, 0.92) !important; }
-        html.light-theme .bg-\[\#10131B\]\/95 { background-color: rgba(248, 250, 252, 0.96) !important; }
+        html.light-theme .bg-\[\#10131B\]\/80 { background-color: #FFFFFF !important; }
+        html.light-theme .bg-\[\#10131B\]\/95 { background-color: #FFFFFF !important; }
         html.light-theme .bg-\[\#1C212D\] { background-color: #FFFFFF !important; }
         html.light-theme .bg-\[\#2A2D36\] { background-color: #FFFFFF !important; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
         html.light-theme .bg-white\/10 { background-color: rgba(15, 23, 42, 0.06) !important; }
@@ -186,7 +196,7 @@
 <body class="flex flex-col w-full max-w-md mx-auto relative shadow-2xl overflow-hidden bg-[#10131B]" style="box-shadow:0 0 80px rgba(0,0,0,0.8);">
     
     <!-- Top App Bar -->
-    <header class="shrink-0 flex items-center justify-between px-4 py-3 bg-[#10131B]/80 border-b border-white/5 z-20 w-full min-h-[60px]" style="padding-top: max(env(safe-area-inset-top), 0.75rem);">
+    <header class="shrink-0 flex items-center justify-between px-4 py-3 bg-[#10131B] border-b border-white/5 z-20 w-full min-h-[60px]" style="padding-top: max(calc(env(safe-area-inset-top, 0px) + 10px), 0.75rem);">
         <div class="flex items-center gap-3 min-w-0">
             <img src="/assets/logo_transparent.png" alt="Logo" class="h-8 w-auto shrink-0">
             <div class="flex flex-col min-w-0">
@@ -391,7 +401,7 @@
     </div>
 
     <!-- Bottom Navigation Bar -->
-    <nav class="bottom-nav relative shrink-0 w-full flex items-center justify-around gap-1 px-2 pt-2 z-20" style="padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);">
+    <nav class="bottom-nav relative shrink-0 w-full flex items-center justify-around gap-1 px-2 pt-2 z-20" style="padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.65rem);">
         <button type="button" class="nav-item active flex-1 max-w-[68px]" data-tab="tab-overview" data-title="CC Penerimaan Material">
             <span class="material-symbols-outlined text-[22px]">home</span>
             <span class="nav-label">Home</span>
