@@ -21,6 +21,22 @@ let currentProfile = null;
 let currentShipRaw = null;
 let currentShipClean = null;
 let currentContainer = null;
+let overviewLoaded = false;
+let shipsLoaded = false;
+let scannerPhotoUrl = null;
+const panelTimers = {};
+
+function isAdminUser(profile = currentProfile) {
+    const r = String(profile?.role || '').toLowerCase();
+    return r === 'admin' || r === 'superadmin';
+}
+
+function restoreActiveTabTitle() {
+    const appBarTitle = document.getElementById('app-bar-title');
+    const activeBtn = document.querySelector('.nav-item.active');
+    const title = activeBtn?.getAttribute('data-title') || 'CC Penerimaan Material';
+    if (appBarTitle) appBarTitle.textContent = title;
+}
 
 window.getSamplingStandard = getSamplingStandard;
 
@@ -32,7 +48,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.currentUser = currentUser;
     window.currentProfile = currentProfile;
 
-    if (currentProfile?.role === 'admin') {
+    if (isAdminUser()) {
         document.getElementById('nav-btn-users')?.classList.remove('hidden');
         initUserManagementMobile();
     }
@@ -41,21 +57,33 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     setupNavigation();
     setupSearchBars();
+    setupScanner();
+    loadProfileUI();
+    setupBackButtons();
+    updateSamplingBadge();
 
-    const savedTab = sessionStorage.getItem('activeTab');
+    document.getElementById('btn-notifications-mobile')?.addEventListener('click', () => {
+        document.querySelector('.nav-item[data-tab="tab-sampling"]')?.click();
+    });
+
+    // Only restore savedTab if it belongs to the same user session AND is a visible nav button
+    const savedTabUser = sessionStorage.getItem('activeTabUser');
+    const savedTab = savedTabUser === currentUser.id ? sessionStorage.getItem('activeTab') : null;
     if (window.location.hash === '#sampling') {
         const samplingBtn = document.querySelector('.nav-item[data-tab="tab-sampling"]');
         if (samplingBtn) samplingBtn.click();
+        else await loadOverview();
     } else if (savedTab) {
         const btn = document.querySelector(`.nav-item[data-tab="${savedTab}"]`);
-        if (btn) btn.click();
-        else loadOverview();
+        if (btn && !btn.classList.contains('hidden')) {
+            btn.click();
+        } else {
+            sessionStorage.removeItem('activeTab');
+            await loadOverview();
+        }
     } else {
-        loadOverview();
+        await loadOverview();
     }
-
-    loadProfileUI();
-    setupBackButtons();
 });
 
 function setupSearchBars() {
@@ -102,6 +130,10 @@ function showEmpty(el, icon, msg) {
 }
 function openPanel(id) {
     const p = document.getElementById(id); if (!p) return;
+    if (panelTimers[id]) {
+        clearTimeout(panelTimers[id]);
+        delete panelTimers[id];
+    }
     p.classList.remove('hidden');
     // Force reflow so transition fires
     p.getBoundingClientRect();
@@ -109,13 +141,29 @@ function openPanel(id) {
 }
 function closePanel(id) {
     const p = document.getElementById(id); if (!p) return;
+    if (panelTimers[id]) {
+        clearTimeout(panelTimers[id]);
+        delete panelTimers[id];
+    }
+    if (p.classList.contains('hidden')) {
+        p.style.transform = 'translateX(100%)';
+        return;
+    }
     p.style.transform = 'translateX(100%)';
-    setTimeout(() => p.classList.add('hidden'), 310);
+    panelTimers[id] = setTimeout(() => {
+        p.classList.add('hidden');
+        delete panelTimers[id];
+    }, 310);
 }
 function setupBackButtons() {
-    document.getElementById('btn-back-containers')?.addEventListener('click', () => closePanel('panel-containers'));
+    document.getElementById('btn-back-containers')?.addEventListener('click', () => {
+        closePanel('panel-containers');
+        document.getElementById('search-bar-containers')?.classList.add('hidden');
+        restoreActiveTabTitle();
+    });
     document.getElementById('btn-back-items')?.addEventListener('click', () => {
         closePanel('panel-items');
+        document.getElementById('search-bar-items')?.classList.add('hidden');
         window.bulkSelectedItems.clear();
         window.updateBulkUI();
     });
@@ -126,7 +174,7 @@ function setupBackButtons() {
     const btnDeleteShip = document.getElementById('btn-delete-ship');
     if (btnDeleteShip) {
         btnDeleteShip.addEventListener('click', async () => {
-            if (currentProfile?.role !== 'admin') return;
+            if (!isAdminUser()) return;
             if (!currentShipRaw) return;
             
             const proceed = confirm(`Apakah Anda yakin ingin MENGHAPUS SEMUA DATA untuk kapal "${currentShipClean}"?\n\nTindakan ini tidak dapat dibatalkan!`);
@@ -154,11 +202,16 @@ function setupBackButtons() {
                 }
                 
                 alert(`Data kapal "${currentShipClean}" berhasil dihapus.`);
+                overviewLoaded = false;
+                shipsLoaded = false;
                 closePanel('panel-containers');
+                restoreActiveTabTitle();
+                updateSamplingBadge();
                 
                 // Reload list of ships
                 const tid = document.querySelector('.nav-item.active')?.getAttribute('data-tab');
                 if (tid === 'tab-armada') loadShips();
+                else if (tid === 'tab-overview') loadOverview();
                 
             } catch (err) {
                 alert(`Gagal menghapus data: ${err.message}`);
@@ -175,8 +228,13 @@ function setupNavigation() {
     const tabContents = document.querySelectorAll('.tab-content');
     const appBarTitle = document.getElementById('app-bar-title');
     const btnSearchMain = document.getElementById('btn-search-main');
+    const mainContainer = document.getElementById('main-container');
     navItems.forEach(item => {
         item.addEventListener('click', () => {
+            const tid = item.getAttribute('data-tab');
+            if (!tid) return;
+            if (tid === 'tab-users' && !isAdminUser()) return;
+
             navItems.forEach(n => n.classList.remove('active'));
             tabContents.forEach(t => t.classList.remove('active'));
             item.classList.add('active');
@@ -185,24 +243,29 @@ function setupNavigation() {
             closePanel('panel-containers');
             closePanel('panel-items');
             closePanel('panel-inspection');
+            if (mainContainer) mainContainer.scrollTop = 0;
             
-            const tid = item.getAttribute('data-tab');
             const ttitle = item.getAttribute('data-title');
             
-            // Simpan tab yang aktif ke sessionStorage agar tidak hilang saat refresh
+            // Simpan tab yang aktif ke sessionStorage untuk user yang sedang login
+            if (currentUser?.id) {
+                sessionStorage.setItem('activeTabUser', currentUser.id);
+            }
             sessionStorage.setItem('activeTab', tid);
 
             document.getElementById(tid)?.classList.add('active');
             if (appBarTitle && ttitle) appBarTitle.textContent = ttitle;
-            if (tid === 'tab-armada' && !document.querySelector('.ship-card')) loadShips();
+            if (tid === 'tab-overview' && !overviewLoaded) loadOverview();
+            if (tid === 'tab-armada' && !shipsLoaded) loadShips();
             if (tid === 'tab-sampling') loadSampling();
             if (tid === 'tab-users') loadUsersMobile();
+            if (tid === 'tab-profil') loadProfileUI();
             
             if (btnSearchMain) {
                 const btnUpload = document.getElementById('btn-upload-excel');
                 if (tid === 'tab-armada') {
                     btnSearchMain.classList.remove('hidden');
-                    if (btnUpload && currentProfile?.role === 'admin') btnUpload.classList.remove('hidden');
+                    if (btnUpload && isAdminUser()) btnUpload.classList.remove('hidden');
                 } else {
                     btnSearchMain.classList.add('hidden');
                     if (btnUpload) btnUpload.classList.add('hidden');
@@ -214,11 +277,125 @@ function setupNavigation() {
     });
 }
 
+async function updateSamplingBadge() {
+    const badge = document.getElementById('badge-sampling-count');
+    if (!badge) return;
+    try {
+        const { count, error } = await supabase
+            .from('penerimaan_kapal')
+            .select('id', { count: 'exact', head: true })
+            .eq('status_inspeksi', 'Perlu Sampling');
+        if (error) return;
+        const total = Number(count) || 0;
+        if (total > 0) {
+            badge.textContent = total > 99 ? '99+' : String(total);
+            badge.classList.remove('hidden');
+        } else {
+            badge.classList.add('hidden');
+        }
+    } catch (_) {}
+}
+
+function setupScanner() {
+    const input = document.getElementById('scanner-search-input');
+    const btn = document.getElementById('btn-scanner-search');
+    const resultsEl = document.getElementById('scanner-results');
+    const cameraInput = document.getElementById('camera-upload');
+    const previewBox = document.getElementById('scanner-preview-box');
+    const previewImg = document.getElementById('scanner-preview-img');
+    const clearBtn = document.getElementById('btn-clear-scanner-photo');
+
+    if (cameraInput && previewBox && previewImg) {
+        cameraInput.addEventListener('change', (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            if (scannerPhotoUrl) URL.revokeObjectURL(scannerPhotoUrl);
+            scannerPhotoUrl = URL.createObjectURL(file);
+            previewImg.src = scannerPhotoUrl;
+            previewBox.classList.remove('hidden');
+            input?.focus();
+        });
+    }
+    if (clearBtn && previewBox && previewImg) {
+        clearBtn.addEventListener('click', () => {
+            if (scannerPhotoUrl) {
+                URL.revokeObjectURL(scannerPhotoUrl);
+                scannerPhotoUrl = null;
+            }
+            previewImg.src = '';
+            previewBox.classList.add('hidden');
+            if (cameraInput) cameraInput.value = '';
+        });
+    }
+
+    if (!input || !resultsEl) return;
+
+    const runSearch = async () => {
+        const term = input.value.trim();
+        if (term.length < 2) {
+            resultsEl.innerHTML = '<div class="text-center text-white/40 text-[12px] py-6">Ketik minimal 2 karakter (nama material, nomor kontainer, atau supplier).</div>';
+            return;
+        }
+        showLoading(resultsEl, 'Mencari material...');
+        try {
+            const safeTerm = term.replace(/[,()%]/g, ' ').trim();
+            const { data, error } = await supabase
+                .from('penerimaan_kapal')
+                .select('id, nama_file, nomor_kontainer, supplier, nama_material, jumlah_data, satuan, status_inspeksi')
+                .or(`nama_material.ilike.%${safeTerm}%,nomor_kontainer.ilike.%${safeTerm}%,supplier.ilike.%${safeTerm}%`)
+                .limit(30);
+            if (error) throw error;
+            if (!data || data.length === 0) {
+                showEmpty(resultsEl, 'search_off', `Tidak ada data yang cocok dengan "${escapeHtml(term)}".`);
+                return;
+            }
+            resultsEl.innerHTML = data.map((row, idx) => {
+                const shipClean = (row.nama_file || '').replace(/\.[^.]+$/, '') || 'Tanpa Kapal';
+                const cont = row.nomor_kontainer || 'Tanpa Kontainer';
+                const status = row.status_inspeksi || 'Menunggu Inspeksi';
+                return `
+                <div class="glass-card scanner-hit-card p-3.5 cursor-pointer active:scale-[0.98] transition-transform flex flex-col gap-1.5" data-hit-idx="${idx}">
+                    <div class="flex items-start justify-between gap-2">
+                        <p class="text-white font-semibold text-[13px] leading-snug flex-1">${escapeHtml(row.nama_material || 'Tanpa Nama')}</p>
+                        <span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#33a9ff]/15 text-[#33a9ff] shrink-0">${escapeHtml(cont)}</span>
+                    </div>
+                    <div class="flex items-center justify-between text-[11px] text-white/50 gap-2">
+                        <span class="truncate">${escapeHtml(shipClean)} · ${escapeHtml(row.supplier || '-')}</span>
+                        <span class="shrink-0 font-semibold">${escapeHtml(row.jumlah_data || '-')} ${escapeHtml(row.satuan || '')}</span>
+                    </div>
+                    <div class="text-[11px] text-[#aac7ff]">Status: ${escapeHtml(status)}</div>
+                </div>`;
+            }).join('');
+
+            resultsEl.querySelectorAll('.scanner-hit-card').forEach(card => {
+                card.addEventListener('click', () => {
+                    const row = data[Number(card.dataset.hitIdx)];
+                    if (!row?.nama_file) return;
+                    const shipClean = row.nama_file.replace(/\.[^.]+$/, '');
+                    window.openShip(row.nama_file, shipClean, row.nomor_kontainer || 'Tanpa Kontainer');
+                });
+            });
+        } catch (err) {
+            console.error(err);
+            resultsEl.innerHTML = `<div class="text-red-400 p-4 text-center text-[13px]">Gagal mencari: ${escapeHtml(err.message)}</div>`;
+        }
+    };
+
+    btn?.addEventListener('click', runSearch);
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            runSearch();
+        }
+    });
+}
+
 // ── OVERVIEW ──
 async function loadOverview() {
     const el = document.getElementById('tab-overview');
     showLoading(el, 'Memuat Ringkasan...');
     try {
+        overviewLoaded = true;
         const summaries = await fetchContainerSummaries(supabase);
         let total = 0, selesai = 0, onProses = 0, belum = 0;
         const ongoingList = [];
@@ -316,6 +493,7 @@ async function loadShips() {
     const el = document.getElementById('tab-armada');
     showLoading(el, 'Memuat Daftar Armada...');
     try {
+        shipsLoaded = true;
         const rows = await fetchShipsSummary(supabase);
         if (!rows || rows.length === 0) {
             showEmpty(el, 'directions_boat', 'Belum ada data armada kapal.');
@@ -551,7 +729,7 @@ async function loadSampling() {
         el.innerHTML = html;
     } catch (err) {
         console.error(err);
-        el.innerHTML = `<div class="text-red-400 p-4 text-center">${err.message}</div>`;
+        el.innerHTML = `<div class="text-red-400 p-4 text-center">${escapeHtml(err.message)}</div>`;
     }
 }
 
@@ -566,7 +744,7 @@ window.openShip = async function(rawName, cleanName, jumpTo) {
 
     const btnDelete = document.getElementById('btn-delete-ship');
     if (btnDelete) {
-        if (currentProfile?.role === 'admin') btnDelete.classList.remove('hidden');
+        if (isAdminUser()) btnDelete.classList.remove('hidden');
         else btnDelete.classList.add('hidden');
     }
 
@@ -673,7 +851,7 @@ window.openContainer = async function(containerName) {
                  </div>
                 <div class="flex items-start gap-3">
                     <div class="flex-1 min-w-0 pr-8">
-                        <div class="text-[15px] text-white/90 font-medium leading-relaxed mb-3 whitespace-pre-wrap">${i+1}. ${safeNama}${safeKet ? '\\n' + safeKet : ''}</div>
+                        <div class="text-[15px] text-white/90 font-medium leading-relaxed mb-3 whitespace-pre-wrap">${i+1}. ${safeNama}${safeKet ? '\n' + safeKet : ''}</div>
                         <div class="flex flex-col gap-2.5">
                             <div class="flex flex-col gap-1.5 text-[12px]">
                                 <div class="flex items-center justify-between text-white/60">
@@ -701,7 +879,7 @@ window.openContainer = async function(containerName) {
         });
         html += '</div>';
         content.innerHTML = html;
-    } catch(err) { console.error(err); content.innerHTML = `<div class="text-red-400 p-4 text-center">${err.message}</div>`; }
+    } catch(err) { console.error(err); content.innerHTML = `<div class="text-red-400 p-4 text-center">${escapeHtml(err.message)}</div>`; }
 };
 
 window.currentItemsData = [];
@@ -834,7 +1012,7 @@ window.openInspection = function(index) {
 <div class="rounded-[20px] p-5 mb-5 bg-[#1C212D] border border-white/5" style="min-height: 200px;">
     <div class="flex items-start gap-4">
         <span class="text-white/70 text-[16px] font-medium pt-1">${index + 1}</span>
-        <div class="flex-1 text-[16px] text-white/90 leading-relaxed font-medium whitespace-pre-wrap">${safeNama}${safeKet ? '\\n' + safeKet : ''}</div>
+        <div class="flex-1 text-[16px] text-white/90 leading-relaxed font-medium whitespace-pre-wrap">${safeNama}${safeKet ? '\n' + safeKet : ''}</div>
         <div class="shrink-0 bg-[#3B4966] text-[#AAC7FF] px-3 py-1 rounded-[10px] text-[14px] font-bold mt-1">
             ${escapeHtml(item.jumlah_data) || '-'}
         </div>
@@ -847,7 +1025,7 @@ window.openInspection = function(index) {
     
     if (isSamplingTab) {
         formHTML = `
-        <div class="fixed bottom-0 left-0 w-full p-4 flex flex-col gap-3 z-50 pointer-events-auto bg-[#11141C]" style="max-width: 448px; padding-bottom: calc(1rem + env(safe-area-inset-bottom));">
+        <div class="fixed bottom-0 inset-x-0 w-full p-4 flex flex-col gap-3 z-50 pointer-events-auto bg-[#11141C] border-t border-white/10" style="padding-bottom: calc(1rem + env(safe-area-inset-bottom));">
             <div class="flex gap-2">
                 <label class="bg-[#2A2D36] text-[#84A9FF] p-3.5 rounded-xl border border-white/5 flex items-center justify-center cursor-pointer active:scale-95 transition-transform">
                     <span class="material-symbols-outlined">photo_camera</span>
@@ -862,9 +1040,9 @@ window.openInspection = function(index) {
     } else {
         formHTML = `
 <!-- Full screen backdrop overlay for SpeedDial -->
-<div id="speed-dial-overlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 hidden transition-opacity opacity-0" onclick="toggleSpeedDial()"></div>
+<div id="speed-dial-overlay" class="fixed inset-0 bg-black/60 z-40 hidden transition-opacity opacity-0" onclick="toggleSpeedDial()"></div>
 
-<div class="fixed bottom-0 left-0 w-full p-4 flex items-end justify-between z-50 pointer-events-none" style="max-width: 448px">
+<div class="fixed bottom-0 inset-x-0 w-full p-4 flex items-end justify-between z-50 pointer-events-none" style="padding-bottom: calc(1rem + env(safe-area-inset-bottom));">
     <!-- Status Dropdown and Jumlah Rusak Input (pointer-events-auto) -->
     <div class="flex-1 mr-4 pointer-events-auto mb-2 flex flex-col gap-2">
         
@@ -1208,8 +1386,16 @@ window.submitInspection = async function() {
         }
 
         // Tampilkan pesan sukses & update UI state
+        overviewLoaded = false;
+        shipsLoaded = false;
+        updateSamplingBadge();
+
         if (btn) {
-            btn.innerHTML = '<span class="material-symbols-outlined">check_circle</span> Berhasil Disimpan!';
+            if (isSamplingTab) {
+                btn.innerHTML = '<span class="material-symbols-outlined">check_circle</span> Berhasil Disimpan!';
+            } else {
+                btn.innerHTML = '<span class="material-symbols-outlined text-[26px]">check</span>';
+            }
             btn.style.background = '#10B981';
             btn.style.color = '#fff';
         }
@@ -1227,9 +1413,11 @@ window.submitInspection = async function() {
                     if (typeof loadSampling === 'function') loadSampling();
                 } else if (activeTab === 'tab-armada' && window.currentShipRaw) {
                     window.openShip(window.currentShipRaw, window.currentShipClean);
+                } else if (activeTab === 'tab-overview') {
+                    loadOverview();
                 }
             }
-        }, 1500);
+        }, 1200);
 
     } catch (e) {
         console.error(e);
@@ -1280,6 +1468,9 @@ window.bulkSetPerluSampling = async function() {
         
         window.bulkSelectedItems.clear();
         window.updateBulkUI();
+        overviewLoaded = false;
+        shipsLoaded = false;
+        updateSamplingBadge();
         
         // Refresh the current items list
         setTimeout(() => {
@@ -1292,6 +1483,8 @@ window.bulkSetPerluSampling = async function() {
                     if (typeof loadSampling === 'function') loadSampling();
                 } else if (activeTab === 'tab-armada' && window.currentShipRaw) {
                     window.openShip(window.currentShipRaw, window.currentShipClean);
+                } else if (activeTab === 'tab-overview') {
+                    loadOverview();
                 }
             }
         }, 300);
@@ -1408,6 +1601,7 @@ window.linkGoogleAccount = async function() {
 window.toggleTheme = function() {
     const htmlEl = document.documentElement;
     const isLight = htmlEl.classList.toggle('light-theme');
+    htmlEl.classList.toggle('dark', !isLight);
     
     // Save preference
     localStorage.setItem('theme', isLight ? 'light' : 'dark');
@@ -1429,13 +1623,6 @@ window.toggleTheme = function() {
         }
     }
 };
-
-// Auto-load saved theme on boot
-document.addEventListener('DOMContentLoaded', () => {
-    if (localStorage.getItem('theme') === 'light') {
-        document.documentElement.classList.add('light-theme');
-    }
-});
 window.handleLogout = async () => { if(confirm('Apakah Anda yakin ingin keluar?')) await logout(); };
 window.showChangeNameDialog = () => {
     const n = prompt('Masukkan nama baru:', currentProfile?.nama||'');
@@ -1468,19 +1655,26 @@ window.openBulkInspection = function() {
     window.existingPhotos = [];
     window.newPhotoFiles = [];
 
+    const isSamplingTab = document.querySelector('.nav-item.active')?.getAttribute('data-tab') === 'tab-sampling';
     let detailHTML = '';
     const selectedIndexes = Array.from(window.bulkSelectedItems);
+    let existingRusak = '';
     
     selectedIndexes.forEach(index => {
         const item = window.currentItemsData[index];
+        if (!item) return;
         const safeNama = escapeHtml(item.nama_material || 'Tanpa Nama');
         const safeKet = escapeHtml(item.keterangan || '');
+        if (!existingRusak && item.keterangan && item.keterangan.includes('HASIL SAMPLING:')) {
+            const m = item.keterangan.match(/HASIL SAMPLING:\s*(\d+)/);
+            if (m) existingRusak = m[1];
+        }
         
         detailHTML += `
 <div class="rounded-[20px] p-5 mb-5 bg-[#1C212D] border border-white/5">
     <div class="flex items-start gap-4">
         <span class="text-white/70 text-[16px] font-medium pt-1">${index + 1}</span>
-        <div class="flex-1 text-[16px] text-white/90 leading-relaxed font-medium whitespace-pre-wrap">${safeNama}${safeKet ? '\\n' + safeKet : ''}</div>
+        <div class="flex-1 text-[16px] text-white/90 leading-relaxed font-medium whitespace-pre-wrap">${safeNama}${safeKet ? '\n' + safeKet : ''}</div>
         <div class="shrink-0 bg-[#3B4966] text-[#AAC7FF] px-3 py-1 rounded-[10px] text-[14px] font-bold mt-1">
             ${escapeHtml(item.jumlah_data) || '-'}
         </div>
@@ -1490,11 +1684,27 @@ window.openBulkInspection = function() {
     
     detailHTML += `<div id="inspeksi-photos-preview" class="flex flex-wrap gap-2 mb-32"></div>`;
     
-    let formHTML = `
+    let formHTML = '';
+    if (isSamplingTab) {
+        formHTML = `
+        <div class="fixed bottom-0 inset-x-0 w-full p-4 flex flex-col gap-3 z-50 pointer-events-auto bg-[#11141C] border-t border-white/10" style="padding-bottom: calc(1rem + env(safe-area-inset-bottom));">
+            <div class="flex gap-2">
+                <label class="bg-[#2A2D36] text-[#84A9FF] p-3.5 rounded-xl border border-white/5 flex items-center justify-center cursor-pointer active:scale-95 transition-transform">
+                    <span class="material-symbols-outlined">photo_camera</span>
+                    <input type="file" accept="image/*" capture="environment" multiple class="hidden" onchange="handlePhotoSelect(event)">
+                </label>
+                <input type="number" id="inspeksi-jumlah-rusak" value="${existingRusak}" placeholder="Jumlah Rusak (Isi 0 jika aman)" class="flex-1 bg-[#2A2D36] text-white px-4 py-3 rounded-xl text-[15px] outline-none placeholder-white/40 border border-white/5">
+            </div>
+            <button id="btn-submit-sampling" onclick="submitInspection()" class="w-full bg-[#4ADE80] text-[#001D40] font-bold py-3.5 rounded-xl text-[15px] shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2">
+                <span class="material-symbols-outlined">save</span> Simpan Hasil Sampling
+            </button>
+        </div>`;
+    } else {
+        formHTML = `
 <!-- Full screen backdrop overlay for SpeedDial -->
-<div id="speed-dial-overlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 hidden transition-opacity opacity-0" onclick="toggleSpeedDial()"></div>
+<div id="speed-dial-overlay" class="fixed inset-0 bg-black/60 z-40 hidden transition-opacity opacity-0" onclick="toggleSpeedDial()"></div>
 
-<div class="fixed bottom-0 left-0 w-full p-4 flex items-end justify-between z-50 pointer-events-none" style="max-width: 448px">
+<div class="fixed bottom-0 inset-x-0 w-full p-4 flex items-end justify-between z-50 pointer-events-none" style="padding-bottom: calc(1rem + env(safe-area-inset-bottom));">
     <!-- Status Dropdown (pointer-events-auto) -->
     <div class="flex-1 mr-4 pointer-events-auto mb-2">
         <div class="relative bg-[#1C212D] border border-white/10 rounded-xl">
@@ -1545,6 +1755,7 @@ window.openBulkInspection = function() {
     </div>
 </div>
 `;
+    }
 
     document.getElementById('inspection-content').innerHTML = detailHTML + formHTML;
     renderPhotosPreview();
@@ -1584,7 +1795,7 @@ async function loadUsersMobile() {
     const { data, error } = await supabase.from('profiles').select('*').order('created_at', { ascending: false });
     
     if (error) {
-        listEl.innerHTML = `<div class="text-red-400 text-center py-6">${error.message}</div>`;
+        listEl.innerHTML = `<div class="text-red-400 text-center py-6">${escapeHtml(error.message)}</div>`;
         return;
     }
     

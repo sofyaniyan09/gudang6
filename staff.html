@@ -4,13 +4,21 @@
     <meta charset="utf-8"/>
     <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
     <title>Gudang 6 Mobile Portal</title>
+    <script>
+        (function () {
+            if (localStorage.getItem('theme') === 'light') {
+                document.documentElement.classList.remove('dark');
+                document.documentElement.classList.add('light-theme');
+            }
+        })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com"/>
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
     <link rel="stylesheet" href="/src/index.css"/>
     <style>
-        /* ── Outer canvas for desktop ── */
+        /* ── Outer canvas & dynamic mobile viewport ── */
         html {
             background: #07090f;
             height: 100%;
@@ -19,6 +27,8 @@
             background-color: #10131b !important;
             color: #e0e2ed !important;
             font-family: 'Inter', sans-serif;
+            height: 100vh;
+            height: 100dvh;
         }
 
         .material-symbols-outlined {
@@ -37,18 +47,48 @@
         }
 
         .bottom-nav {
-            background: rgba(16, 19, 27, 0.96) !important;
-            border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+            position: relative;
+            background: #1C212D !important;
+            border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+            border-radius: 20px 20px 0 0;
+            box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.32);
         }
-        .nav-item.active { color: #aac7ff; }
-        .nav-item.active .material-symbols-outlined { font-variation-settings: 'FILL' 1; }
+        .nav-item {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            min-width: 52px;
+            height: 48px;
+            padding: 4px 8px;
+            border-radius: 16px;
+            color: rgba(255, 255, 255, 0.55);
+            transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+        }
+        .nav-item .nav-label {
+            font-size: 10px;
+            font-weight: 600;
+            line-height: 1;
+            letter-spacing: 0.01em;
+        }
+        .nav-item.active {
+            background-color: #BACDFF !important;
+            color: #003064 !important;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 14px rgba(186, 205, 255, 0.24);
+        }
+        .nav-item.active .material-symbols-outlined {
+            font-variation-settings: 'FILL' 1;
+        }
 
         ::-webkit-scrollbar { width: 4px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; }
 
         /* Tab visibility */
-        .tab-content { display: none; height: 100%; }
+        .tab-content { display: none; min-height: 100%; }
         .tab-content.active { display: flex; flex-direction: column; }
 
         /* Slide panels — absolute inside body (max-w-md container) */
@@ -56,18 +96,19 @@
             position: absolute;
             inset: 0;
             transform: translateX(100%);
-            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
             display: flex;
             flex-direction: column;
             background: #10131B;
+            padding-bottom: env(safe-area-inset-bottom);
         }
         .slide-panel.hidden { display: none; }
 
         :root { --donut-inner: #12151D; }
-        html.light-theme { --donut-inner: #FFFFFF; }
+        html.light-theme { --donut-inner: #FFFFFF; background: #E2E8F0; }
 
         /* Light Theme Overrides */
-        html.light-theme body, 
+        html.light-theme body,
         html.light-theme .slide-panel {
             background-color: #F8FAFC !important;
             color: #0F172A !important;
@@ -78,120 +119,156 @@
         html.light-theme .text-white\/70 { color: #475569 !important; }
         html.light-theme .text-white\/60 { color: #475569 !important; }
         html.light-theme .text-white\/50 { color: #64748B !important; }
-        html.light-theme .text-white\/40 { color: #94A3B8 !important; }
+        html.light-theme .text-white\/40 { color: #64748B !important; }
         html.light-theme .text-white\/30 { color: #94A3B8 !important; }
         html.light-theme .text-white\/20 { color: #CBD5E1 !important; }
-        
-        html.light-theme .bg-\[\#10131B\] { background-color: #F8FAFC !important; }
-        html.light-theme .bg-\[\#10131B\]\/80 { background-color: rgba(248, 250, 252, 0.8) !important; }
-        html.light-theme .bg-\[\#10131B\]\/95 { background-color: rgba(248, 250, 252, 0.95) !important; }
+
+        html.light-theme .bg-\[\#10131B\],
+        html.light-theme .bg-\[\#11141C\] { background-color: #F8FAFC !important; }
+        html.light-theme .bg-\[\#10131B\]\/80 { background-color: rgba(248, 250, 252, 0.92) !important; }
+        html.light-theme .bg-\[\#10131B\]\/95 { background-color: rgba(248, 250, 252, 0.96) !important; }
         html.light-theme .bg-\[\#1C212D\] { background-color: #FFFFFF !important; }
-        html.light-theme .bg-\[\#2A2D36\] { background-color: #FFFFFF !important; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
-        html.light-theme .bg-white\/10 { background-color: rgba(0,0,0,0.05) !important; }
-        html.light-theme .bg-white\/5 { background-color: rgba(0,0,0,0.02) !important; }
-        html.light-theme .bg-\[\#3B4966\] { background-color: #E2E8F0 !important; color: #1D4ED8 !important; }
-        
-        html.light-theme .border-white\/5, 
-        html.light-theme .border-white\/10, 
-        html.light-theme .border-white\/20 { border-color: rgba(0,0,0,0.1) !important; }
-        
-        html.light-theme .glass-card { 
-            background: #FFFFFF !important; 
-            border: 1px solid rgba(0,0,0,0.05) !important; 
-            box-shadow: 0 4px 20px rgba(0,0,0,0.05) !important;
+        html.light-theme .bg-\[\#2A2D36\] { background-color: #FFFFFF !important; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
+        html.light-theme .bg-white\/10 { background-color: rgba(15, 23, 42, 0.06) !important; }
+        html.light-theme .bg-white\/5 { background-color: rgba(15, 23, 42, 0.03) !important; }
+        html.light-theme .bg-\[\#3B4966\] { background-color: #DBEAFE !important; color: #1D4ED8 !important; }
+
+        html.light-theme .border-white\/5,
+        html.light-theme .border-white\/10,
+        html.light-theme .border-white\/20 { border-color: rgba(15, 23, 42, 0.1) !important; }
+
+        html.light-theme .glass-card {
+            background: #FFFFFF !important;
+            border: 1px solid rgba(15, 23, 42, 0.08) !important;
+            box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06) !important;
             color: #0F172A !important;
         }
         html.light-theme .bottom-nav {
-            background: rgba(255, 255, 255, 0.92) !important;
-            border-top: 1px solid rgba(0,0,0,0.1) !important;
-        }
-        html.light-theme .bottom-nav::before {
             background: #FFFFFF !important;
-            box-shadow: 0 -4px 20px rgba(0,0,0,0.05) !important;
+            border-top: 1px solid rgba(15, 23, 42, 0.1) !important;
+            box-shadow: 0 -4px 20px rgba(15, 23, 42, 0.08);
         }
-        html.light-theme .nav-item.active { color: #1D4ED8 !important; }
-        
-        html.light-theme input, 
-        html.light-theme select, 
-        html.light-theme textarea { 
-            color: #0F172A !important; 
+        html.light-theme .nav-item {
+            color: #64748B;
+        }
+        html.light-theme .nav-item.active {
+            background-color: #DBEAFE !important;
+            color: #1D4ED8 !important;
+            box-shadow: 0 4px 12px rgba(29, 78, 216, 0.16);
+        }
+
+        html.light-theme input,
+        html.light-theme select,
+        html.light-theme textarea {
+            color: #0F172A !important;
             background-color: #F1F5F9 !important;
+        }
+        html.light-theme select option {
+            background-color: #FFFFFF;
+            color: #0F172A;
+        }
+        select option {
+            background-color: #1C212D;
+            color: #FFFFFF;
         }
     </style>
 </head>
-<body class="flex flex-col h-screen w-full max-w-md mx-auto relative shadow-2xl overflow-hidden bg-[#10131B]" style="box-shadow:0 0 80px rgba(0,0,0,0.8);">
+<body class="flex flex-col w-full max-w-md mx-auto relative shadow-2xl overflow-hidden bg-[#10131B]" style="box-shadow:0 0 80px rgba(0,0,0,0.8);">
     
     <!-- Top App Bar -->
-    <header class="shrink-0 flex items-center justify-between px-4 py-3 bg-[#10131B]/80 backdrop-blur-md border-b border-white/5 z-20 w-full min-h-[60px]" style="padding-top: max(env(safe-area-inset-top), 0.75rem);">
-        <div class="flex items-center gap-3">
-            <img src="/assets/logo_transparent.png" alt="Logo" class="h-8 w-auto">
-            <div class="flex flex-col">
-                <h1 id="app-bar-title" class="text-[16px] font-bold text-white leading-tight">CC Penerimaan Material</h1>
-                <span id="app-bar-subtitle" class="text-[12px] text-[#aac7ff] hidden"></span>
+    <header class="shrink-0 flex items-center justify-between px-4 py-3 bg-[#10131B]/80 border-b border-white/5 z-20 w-full min-h-[60px]" style="padding-top: max(env(safe-area-inset-top), 0.75rem);">
+        <div class="flex items-center gap-3 min-w-0">
+            <img src="/assets/logo_transparent.png" alt="Logo" class="h-8 w-auto shrink-0">
+            <div class="flex flex-col min-w-0">
+                <h1 id="app-bar-title" class="text-[16px] font-bold text-white leading-tight truncate">CC Penerimaan Material</h1>
+                <span id="app-bar-subtitle" class="text-[12px] text-[#aac7ff] hidden truncate"></span>
             </div>
         </div>
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-1 shrink-0">
             <!-- Upload Excel Button (Hidden by default, shown for admin on Armada tab) -->
-            <button id="btn-upload-excel" class="p-2 hidden">
+            <button id="btn-upload-excel" class="p-2 hidden rounded-xl active:bg-white/10 transition-colors" title="Upload Excel">
                 <span class="material-symbols-outlined text-[#aac7ff]">upload_file</span>
             </button>
-            <button id="btn-search-main" class="p-2">
+            <button id="btn-search-main" class="p-2 hidden rounded-xl active:bg-white/10 transition-colors" title="Cari">
                 <span class="material-symbols-outlined text-[#aac7ff]">search</span>
             </button>
-            <button class="p-2">
+            <button id="btn-notifications-mobile" class="p-2 relative rounded-xl active:bg-white/10 transition-colors" title="Antrean Sampling">
                 <span class="material-symbols-outlined text-[#aac7ff]">notifications</span>
+                <span id="badge-sampling-count" class="hidden absolute top-1 right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">0</span>
             </button>
         </div>
     </header>
 
     <!-- Global Search Bar (for Main Tabs) -->
-    <div id="search-bar-main" class="shrink-0 w-full px-4 py-3 bg-[#10131B]/95 border-b border-white/5 z-20 hidden backdrop-blur-md">
+    <div id="search-bar-main" class="shrink-0 w-full px-4 py-3 bg-[#10131B]/95 border-b border-white/5 z-20 hidden">
         <input type="text" id="input-search-main" placeholder="Cari armada..." class="w-full bg-white/10 border border-white/20 rounded-xl px-4 py-2 text-[13px] text-white outline-none focus:border-white/40">
     </div>
 
     <!-- Main Content Area -->
-    <main class="flex-1 overflow-y-auto relative w-full" id="main-container">
+    <main class="flex-1 min-h-0 overflow-y-auto relative w-full" id="main-container">
         
         <!-- Tab 1: Overview -->
         <div id="tab-overview" class="tab-content active w-full p-4">
-            <div class="flex items-center justify-center h-full text-white/50">
+            <div class="flex items-center justify-center h-40 text-white/50">
                 <div class="text-center">
                     <span class="material-symbols-outlined text-4xl mb-2 animate-spin">sync</span>
-                    <p>Memuat Ringkasan (Fase 3)...</p>
+                    <p class="text-[13px]">Memuat Ringkasan...</p>
                 </div>
             </div>
         </div>
 
         <!-- Tab 2: Armada -->
         <div id="tab-armada" class="tab-content w-full p-4">
-             <div class="flex items-center justify-center h-full text-white/50">
+             <div class="flex items-center justify-center h-40 text-white/50">
                 <div class="text-center">
                     <span class="material-symbols-outlined text-4xl mb-2 animate-spin">sync</span>
-                    <p>Memuat Daftar Armada (Fase 2)...</p>
+                    <p class="text-[13px]">Memuat Daftar Armada...</p>
                 </div>
             </div>
         </div>
 
-        <!-- Tab 3: Scanner -->
+        <!-- Tab 3: Scanner / Cari Material -->
         <div id="tab-scanner" class="tab-content w-full p-4">
-            <div class="flex flex-col items-center justify-center h-full text-center">
-                <span class="material-symbols-outlined text-7xl text-white/20 mb-6">document_scanner</span>
-                <p class="text-white/60 mb-8 max-w-[250px]">Pindai Shipping Mark untuk mencari data material/kontainer secara otomatis.</p>
-                
-                <label for="camera-upload" class="bg-[#aac7ff] text-[#003064] px-6 py-4 rounded-full font-bold flex items-center gap-2 cursor-pointer shadow-lg active:scale-95 transition-transform">
-                    <span class="material-symbols-outlined">camera_alt</span>
-                    Buka Kamera / Galeri
-                </label>
-                <input type="file" id="camera-upload" accept="image/*" capture="environment" class="hidden">
+            <div class="flex flex-col gap-4 pb-6">
+                <div class="glass-card p-4 flex flex-col gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-11 h-11 rounded-2xl bg-[#aac7ff]/15 text-[#aac7ff] flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-[24px]">qr_code_scanner</span>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <h2 class="text-white font-bold text-[15px]">Cari Cepat & Foto Shipping Mark</h2>
+                            <p class="text-white/50 text-[12px]">Cari kontainer/material langsung atau ambil foto label sebagai referensi.</p>
+                        </div>
+                    </div>
+                    <div class="flex gap-2">
+                        <input type="text" id="scanner-search-input" placeholder="Ketik nama material, kontainer, atau supplier..." class="flex-1 min-w-0 bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-[13px] text-white outline-none focus:border-[#aac7ff]">
+                        <button type="button" id="btn-scanner-search" style="color: #003064;" class="px-4 py-2.5 rounded-xl bg-[#aac7ff] font-bold text-[13px] shrink-0 active:scale-95 transition-transform">Cari</button>
+                    </div>
+                    <label for="camera-upload" class="w-full py-2.5 px-4 rounded-xl bg-white/5 border border-white/10 text-[#aac7ff] font-semibold text-[13px] flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform">
+                        <span class="material-symbols-outlined text-[18px]">photo_camera</span>
+                        Ambil / Pilih Foto Shipping Mark
+                    </label>
+                    <input type="file" id="camera-upload" accept="image/*" capture="environment" class="hidden">
+                </div>
+                <div id="scanner-preview-box" class="hidden glass-card p-3 flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-white/70 text-[12px] font-semibold">Pratinjau Foto Shipping Mark</span>
+                        <button type="button" id="btn-clear-scanner-photo" class="text-red-400 text-[12px] font-semibold">Tutup</button>
+                    </div>
+                    <img id="scanner-preview-img" src="" alt="Shipping Mark" class="w-full max-h-52 object-contain rounded-xl bg-black/30">
+                </div>
+                <div id="scanner-results" class="flex flex-col gap-2.5">
+                    <div class="text-center text-white/40 text-[12px] py-6">Masukkan kata kunci material, supplier, atau nomor kontainer untuk langsung membuka data barangnya.</div>
+                </div>
             </div>
         </div>
 
         <!-- Tab: Data Sampling -->
         <div id="tab-sampling" class="tab-content w-full p-4">
-             <div class="flex items-center justify-center h-full text-white/50">
+             <div class="flex items-center justify-center h-40 text-white/50">
                 <div class="text-center">
                     <span class="material-symbols-outlined text-4xl mb-2 animate-spin">sync</span>
-                    <p>Memuat Data Sampling...</p>
+                    <p class="text-[13px]">Memuat Data Sampling...</p>
                 </div>
             </div>
         </div>
@@ -210,10 +287,10 @@
 
         <!-- Tab 4: Profil -->
         <div id="tab-profil" class="tab-content w-full p-4">
-             <div class="flex items-center justify-center h-full text-white/50">
+             <div class="flex items-center justify-center h-40 text-white/50">
                 <div class="text-center">
                     <span class="material-symbols-outlined text-4xl mb-2 animate-spin">sync</span>
-                    <p>Memuat Profil (Fase 4)...</p>
+                    <p class="text-[13px]">Memuat Profil...</p>
                 </div>
             </div>
         </div>
@@ -222,7 +299,7 @@
 
     <!-- Slide-in Panel: Daftar Kontainer (Layer 1) -->
     <div id="panel-containers" class="slide-panel hidden" style="z-index:30">
-        <header class="flex items-center justify-between px-4 py-3 border-b border-white/5 min-h-[60px] shrink-0 bg-[#10131B]/95 backdrop-blur-md" style="padding-top: max(env(safe-area-inset-top), 0.75rem);">
+        <header class="flex items-center justify-between px-4 py-3 border-b border-white/5 min-h-[60px] shrink-0 bg-[#10131B]/95" style="padding-top: max(env(safe-area-inset-top), 0.75rem);">
             <div class="flex items-center gap-3 min-w-0">
                 <button id="btn-back-containers" class="p-2 -ml-2 text-white/70 rounded-full active:bg-white/10 transition-colors">
                     <span class="material-symbols-outlined">arrow_back</span>
@@ -233,10 +310,10 @@
                 </div>
             </div>
             <div class="flex items-center gap-1 shrink-0">
-                <button id="btn-delete-ship" class="p-2 hidden">
+                <button id="btn-delete-ship" class="p-2 hidden rounded-xl active:bg-white/10">
                     <span class="material-symbols-outlined text-red-500">delete</span>
                 </button>
-                <button id="btn-search-containers" class="p-2">
+                <button id="btn-search-containers" class="p-2 rounded-xl active:bg-white/10">
                     <span class="material-symbols-outlined text-[#aac7ff]">search</span>
                 </button>
             </div>
@@ -244,12 +321,12 @@
         <div id="search-bar-containers" class="px-4 py-3 bg-[#10131B]/95 border-b border-white/5 shrink-0 hidden">
             <input type="text" id="input-search-containers" placeholder="Cari kontainer..." class="w-full bg-white/10 border border-white/20 rounded-xl px-4 py-2 text-[13px] text-white outline-none focus:border-white/40">
         </div>
-        <div id="container-list-content" class="flex-1 overflow-y-auto p-4 pb-6"></div>
+        <div id="container-list-content" class="flex-1 min-h-0 overflow-y-auto p-4 pb-6"></div>
     </div>
 
     <!-- Slide-in Panel: Daftar Barang per Kontainer (Layer 2) -->
     <div id="panel-items" class="slide-panel hidden" style="z-index:40">
-        <header class="flex items-center justify-between px-4 py-3 border-b border-white/5 min-h-[60px] shrink-0 bg-[#10131B]/95 backdrop-blur-md" style="padding-top: max(env(safe-area-inset-top), 0.75rem);">
+        <header class="flex items-center justify-between px-4 py-3 border-b border-white/5 min-h-[60px] shrink-0 bg-[#10131B]/95" style="padding-top: max(env(safe-area-inset-top), 0.75rem);">
             <div class="flex items-center gap-3 min-w-0">
                 <button id="btn-back-items" class="p-2 -ml-2 text-white/70 rounded-full active:bg-white/10 transition-colors">
                     <span class="material-symbols-outlined">arrow_back</span>
@@ -260,10 +337,10 @@
                 </div>
             </div>
             <div class="flex items-center gap-1 shrink-0">
-                <button id="btn-search-items" class="p-2">
+                <button id="btn-search-items" class="p-2 rounded-xl active:bg-white/10">
                     <span class="material-symbols-outlined text-[#aac7ff]">search</span>
                 </button>
-                <button id="btn-bulk-select" class="p-2">
+                <button id="btn-bulk-select" class="p-2 rounded-xl active:bg-white/10">
                     <span class="material-symbols-outlined text-[#aac7ff]" id="icon-bulk-select">check_box_outline_blank</span>
                 </button>
             </div>
@@ -271,14 +348,14 @@
         <div id="search-bar-items" class="px-4 py-3 bg-[#10131B]/95 border-b border-white/5 shrink-0 hidden">
             <input type="text" id="input-search-items" placeholder="Cari barang..." class="w-full bg-white/10 border border-white/20 rounded-xl px-4 py-2 text-[13px] text-white outline-none focus:border-white/40">
         </div>
-        <div id="items-list-content" class="flex-1 overflow-y-auto p-4 pb-20"></div>
+        <div id="items-list-content" class="flex-1 min-h-0 overflow-y-auto p-4 pb-24"></div>
         
         <!-- Bulk Action Bar -->
-        <div id="bulk-action-bar" class="absolute bottom-0 w-full p-4 bg-[#10131B]/95 border-t border-white/5 backdrop-blur-md hidden" style="z-index: 45; padding-bottom: max(env(safe-area-inset-bottom), 1rem);">
+        <div id="bulk-action-bar" class="absolute bottom-0 inset-x-0 w-full p-4 bg-[#10131B]/95 border-t border-white/5 hidden" style="z-index: 45; padding-bottom: max(env(safe-area-inset-bottom), 1rem);">
             <div class="flex items-center justify-between">
                 <span id="bulk-selected-count" class="text-white font-bold text-[14px]">0 Terpilih</span>
                 <div class="flex items-center gap-2">
-                    <button id="btn-bulk-sampling" onclick="window.bulkSetPerluSampling()" class="bg-[#A855F7] text-white w-9 h-9 rounded-xl shadow-lg active:scale-95 transition-transform flex items-center justify-center">
+                    <button id="btn-bulk-sampling" onclick="window.bulkSetPerluSampling()" class="bg-[#A855F7] text-white w-9 h-9 rounded-xl shadow-lg active:scale-95 transition-transform flex items-center justify-center" title="Tandai Perlu Sampling">
                         <span class="material-symbols-outlined text-[20px]">science</span>
                     </button>
                     <button id="btn-bulk-update" onclick="window.openBulkInspection()" class="bg-[#aac7ff] text-[#003064] font-bold py-2 px-4 rounded-xl active:scale-95 transition-transform text-[13px]">
@@ -291,7 +368,7 @@
 
     <!-- Slide-in Panel: Detail Inspeksi Barang (Layer 3) -->
     <div id="panel-inspection" class="slide-panel hidden" style="z-index:50">
-        <header class="flex items-center gap-3 px-4 py-3 border-b border-white/5 min-h-[60px] shrink-0 bg-[#10131B]/95 backdrop-blur-md" style="padding-top: max(env(safe-area-inset-top), 0.75rem);">
+        <header class="flex items-center gap-3 px-4 py-3 border-b border-white/5 min-h-[60px] shrink-0 bg-[#10131B]/95" style="padding-top: max(env(safe-area-inset-top), 0.75rem);">
             <button id="btn-back-inspection" class="p-2 -ml-2 text-white/70 rounded-full active:bg-white/10 transition-colors">
                 <span class="material-symbols-outlined">arrow_back</span>
             </button>
@@ -300,61 +377,39 @@
                 <span id="panel-inspection-subtitle" class="text-[12px] text-[#aac7ff] truncate"></span>
             </div>
         </header>
-        <div id="inspection-content" class="flex-1 overflow-y-auto p-4 pb-6"></div>
+        <div id="inspection-content" class="flex-1 min-h-0 overflow-y-auto p-4 pb-28"></div>
     </div>
 
-    <!-- Bottom Navigation Bar (Mimic Flutter Curved Nav) -->
-    <nav class="bottom-nav shrink-0 w-full min-h-[65px] flex items-center justify-around z-20 bg-[#1C212D] rounded-t-[20px]" style="padding-bottom: env(safe-area-inset-bottom);">
-        <button class="nav-item active flex items-center justify-center w-14 h-14 rounded-full text-white/50 transition-all duration-300 relative -top-3 bg-transparent" data-tab="tab-overview" data-title="CC Penerimaan Material">
-            <span class="material-symbols-outlined text-[28px]">home</span>
+    <!-- Bottom Navigation Bar -->
+    <nav class="bottom-nav relative shrink-0 w-full flex items-center justify-around gap-1 px-2 pt-2 z-20" style="padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);">
+        <button type="button" class="nav-item active flex-1 max-w-[68px]" data-tab="tab-overview" data-title="CC Penerimaan Material">
+            <span class="material-symbols-outlined text-[22px]">home</span>
+            <span class="nav-label">Home</span>
         </button>
-        <button class="nav-item flex items-center justify-center w-14 h-14 rounded-full text-white/50 transition-all duration-300 relative -top-3 bg-transparent" data-tab="tab-armada" data-title="Daftar Armada">
-            <span class="material-symbols-outlined text-[28px]">directions_boat</span>
+        <button type="button" class="nav-item flex-1 max-w-[68px]" data-tab="tab-armada" data-title="Daftar Armada">
+            <span class="material-symbols-outlined text-[22px]">directions_boat</span>
+            <span class="nav-label">Armada</span>
         </button>
-        <button class="nav-item flex items-center justify-center w-14 h-14 rounded-full text-white/50 transition-all duration-300 relative -top-3 bg-transparent" data-tab="tab-scanner" data-title="Scanner OCR" id="nav-btn-scanner">
-            <span class="material-symbols-outlined text-[28px]">qr_code_scanner</span>
+        <button type="button" class="nav-item flex-1 max-w-[68px]" data-tab="tab-scanner" data-title="Cari Material" id="nav-btn-scanner">
+            <span class="material-symbols-outlined text-[22px]">qr_code_scanner</span>
+            <span class="nav-label">Cari</span>
         </button>
-        <button class="nav-item flex items-center justify-center w-14 h-14 rounded-full text-white/50 transition-all duration-300 relative -top-3 bg-transparent" data-tab="tab-sampling" data-title="Data Sampling" id="nav-btn-sampling">
-            <span class="material-symbols-outlined text-[28px]">science</span>
+        <button type="button" class="nav-item flex-1 max-w-[68px]" data-tab="tab-sampling" data-title="Data Sampling" id="nav-btn-sampling">
+            <span class="material-symbols-outlined text-[22px]">science</span>
+            <span class="nav-label">Sampling</span>
         </button>
-        <button class="nav-item flex items-center justify-center w-14 h-14 rounded-full text-white/50 transition-all duration-300 relative -top-3 bg-transparent hidden" data-tab="tab-users" data-title="Manajemen Akun" id="nav-btn-users">
-            <span class="material-symbols-outlined text-[28px]">group</span>
+        <button type="button" class="nav-item flex-1 max-w-[68px] hidden" data-tab="tab-users" data-title="Manajemen Akun" id="nav-btn-users">
+            <span class="material-symbols-outlined text-[22px]">group</span>
+            <span class="nav-label">Akun</span>
         </button>
-        <button class="nav-item flex items-center justify-center w-14 h-14 rounded-full text-white/50 transition-all duration-300 relative -top-3 bg-transparent" data-tab="tab-profil" data-title="Profil">
-            <span class="material-symbols-outlined text-[28px]">person</span>
+        <button type="button" class="nav-item flex-1 max-w-[68px]" data-tab="tab-profil" data-title="Profil">
+            <span class="material-symbols-outlined text-[22px]">person</span>
+            <span class="nav-label">Profil</span>
         </button>
     </nav>
 
     <style>
-        /* Mobile App Nav Style */
-        .bottom-nav::before {
-            content: '';
-            position: absolute;
-            bottom: 0; left: 0; right: 0; top: 0;
-            background: #1C212D;
-            border-radius: 20px 20px 0 0;
-            z-index: -1;
-            box-shadow: 0 -4px 20px rgba(0,0,0,0.2);
-        }
-        .nav-item.active {
-            background-color: #BACDFF !important;
-            color: #003064 !important;
-            transform: translateY(-8px);
-            box-shadow: 0 4px 15px rgba(186,205,255,0.2);
-        }
-        .nav-item.active .material-symbols-outlined {
-            font-variation-settings: 'FILL' 1;
-        }
-        .nav-item:not(.active) {
-            transform: translateY(10px);
-        }
-        
-        /* Dark Theme overrides for the body */
-        body { background-color: #11141C; }
-        .slide-panel { 
-            background-color: #11141C; 
-            padding-bottom: env(safe-area-inset-bottom);
-        }
+        .nav-item.hidden { display: none !important; }
     </style>
 
     <!-- Global Modal Overlay -->

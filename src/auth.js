@@ -69,7 +69,13 @@ export async function requireAuth(allowedRole = null) {
                     profile = dbProfile;
                 }
 
-                if (profile?.role !== allowedRole) {
+                const role = String(profile?.role || '').toLowerCase();
+                const expectedRole = String(allowedRole).toLowerCase();
+                const isAuthorized = expectedRole === 'admin'
+                    ? (role === 'admin' || role === 'superadmin')
+                    : (expectedRole === 'staff' ? (role === 'staff' || role === 'staf') : role === expectedRole);
+
+                if (!isAuthorized) {
                     const provider = user.app_metadata?.provider;
                     await supabase.auth.signOut();
 
@@ -84,10 +90,10 @@ export async function requireAuth(allowedRole = null) {
                 if (profile) {
                     localStorage.setItem('userProfile', JSON.stringify(profile));
                     window.dispatchEvent(new Event('app:profileLoaded'));
-                    user._role = profile.role;
+                    user._role = role;
                 }
 
-                if (profile?.role === 'admin' && window.innerWidth <= 768 && !window.location.pathname.includes('staff.html')) {
+                if ((role === 'admin' || role === 'superadmin') && window.innerWidth <= 768 && !window.location.pathname.includes('staff.html')) {
                     window.location.replace('/staff.html');
                     return null;
                 }
@@ -147,7 +153,7 @@ export async function requireStaffAuth() {
 
             const role = profile?.role?.toLowerCase();
 
-            if (!profile || (role !== 'staff' && role !== 'staf' && role !== 'admin')) {
+            if (!profile || (role !== 'staff' && role !== 'staf' && role !== 'admin' && role !== 'superadmin')) {
                 const provider = user.app_metadata?.provider;
                 await supabase.auth.signOut();
 
@@ -178,9 +184,13 @@ export async function requireStaffAuth() {
  * Jika pengguna sudah login, arahkan langsung ke Dashboard saat mereka membuka halaman index.html
  */
 export async function redirectIfAuthenticated() {
-    const { data, error } = await supabase.auth.getUser();
-    if (data && data.user) {
-        const user = data.user;
+    const { data: sessionData } = await supabase.auth.getSession();
+    let user = sessionData?.session?.user || null;
+    if (!user) {
+        const { data } = await supabase.auth.getUser();
+        user = data?.user || null;
+    }
+    if (user) {
         const { data: profile } = await supabase
             .from('profiles')
             .select('*')
@@ -188,8 +198,12 @@ export async function redirectIfAuthenticated() {
             .maybeSingle(); // Use maybeSingle to avoid errors if profile doesn't exist
 
         const role = profile?.role?.toLowerCase();
-        if (profile && role === 'admin') {
-            window.location.replace('/dashboard.html');
+        const isMobile = window.innerWidth <= 768;
+        if (profile) {
+            localStorage.setItem('userProfile', JSON.stringify(profile));
+        }
+        if (profile && (role === 'admin' || role === 'superadmin')) {
+            window.location.replace(isMobile ? '/staff.html' : '/dashboard.html');
         } else if (profile && (role === 'staff' || role === 'staf')) {
             window.location.replace('/staff.html');
         } else {
@@ -295,6 +309,8 @@ export async function logout() {
     cachedStaffAuth = null;
     backgroundVerifiedUserId = null;
     localStorage.removeItem('userProfile');
+    sessionStorage.removeItem('activeTab');
+    sessionStorage.removeItem('activeTabUser');
     const { error } = await supabase.auth.signOut();
     if (error) {
         console.error("Logout Error:", error);
@@ -306,6 +322,12 @@ export async function logout() {
 // Pasang pendengar otomatis. Jika status berubah menjadi SIGNED_OUT dari mana pun, paksa kembali ke index.
 supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT') {
+        cachedAuthUser = null;
+        cachedStaffAuth = null;
+        backgroundVerifiedUserId = null;
+        localStorage.removeItem('userProfile');
+        sessionStorage.removeItem('activeTab');
+        sessionStorage.removeItem('activeTabUser');
         const currentPath = window.location.pathname;
         if (currentPath !== '/' && currentPath !== '/index.html') {
             window.location.replace('/index.html');

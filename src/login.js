@@ -64,16 +64,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Coba login ke Supabase
             const { user } = await login(idNumber, password);
             
-            // Cek role user
+            // Cek role user & simpan profil ke cache
             const { data: profile } = await supabase
                 .from('profiles')
-                .select('role')
+                .select('*')
                 .eq('id', user.id)
                 .single();
                 
             const role = profile?.role?.toLowerCase() || 'staff';
             
-            if (role !== 'admin' && role !== 'staff' && role !== 'staf') {
+            if (role !== 'admin' && role !== 'superadmin' && role !== 'staff' && role !== 'staf') {
                 await supabase.auth.signOut();
                 errorAlert.textContent = "Akses ditolak. Peran tidak valid.";
                 errorAlert.classList.remove('hidden');
@@ -84,6 +84,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                 submitButton.classList.add('bg-primary');
                 return;
             }
+
+            if (profile) {
+                localStorage.setItem('userProfile', JSON.stringify(profile));
+            }
+            sessionStorage.removeItem('activeTab');
+            sessionStorage.removeItem('activeTabUser');
             
             // Animasi centang sukses
             submitButton.classList.remove('bg-primary');
@@ -92,7 +98,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             
             setTimeout(() => {
                 const isMobile = window.innerWidth <= 768;
-                if (role === 'admin') {
+                if (role === 'admin' || role === 'superadmin') {
                     if (isMobile) {
                         window.location.replace('/staff.html');
                     } else {
@@ -101,7 +107,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 } else if (role === 'staff' || role === 'staf') {
                     window.location.replace('/staff.html');
                 }
-            }, 500);
+            }, 350);
             
         } catch (error) {
             console.error("Login failed:", error);
