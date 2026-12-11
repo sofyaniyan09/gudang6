@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient.js';
 import { requireAuth } from './auth.js';
-import { initGentelellaShell, renderEChart, showToast } from './components/GentelellaShell.js';
+import { initGentelellaShell, renderEChart, showToast, navigateSpa } from './components/GentelellaShell.js';
 import { escapeHtml, parseLocalDate, fetchContainerSummaries } from './utils.js';
 
 let globalContainerMap = {};
@@ -190,7 +190,7 @@ async function loadOngoingUpdates() {
     listContainer.querySelectorAll('.g6-ongoing-row').forEach(el => {
         el.addEventListener('click', () => {
             const href = el.getAttribute('data-href');
-            if (href) window.location.href = href;
+            if (href) navigateSpa(href, true);
         });
     });
 }
@@ -420,3 +420,13 @@ if (document.readyState === 'loading') {
 } else {
     initDashboard();
 }
+
+document.addEventListener('app:pageLoaded', () => {
+    const p = window.location.pathname;
+    if (p.endsWith('dashboard.html') || p.endsWith('staff_dashboard.html') || p === '/') {
+        isLoadingUpdates = false;
+        initDashboard();
+    } else {
+        teardownRealtimeSubscription();
+    }
+});

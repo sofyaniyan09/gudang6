@@ -184,31 +184,31 @@
         </div>
       </div>
     </div>
+
+    <!-- Modal Edit Sampling -->
+    <div id="modal-edit-sampling" class="g6-modal-overlay hidden">
+      <div class="g6-modal-backdrop" onclick="window.closeEditSamplingModal()"></div>
+      <div class="g6-modal-card" style="max-width:380px">
+        <div class="g6-modal-header">
+          <h3 class="g6-modal-title">Edit Hasil Sampling</h3>
+          <button type="button" onclick="window.closeEditSamplingModal()" class="modal-close" aria-label="Tutup">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3l8 8M11 3l-8 8"/></svg>
+          </button>
+        </div>
+        <div class="g6-modal-body">
+          <div class="form-group">
+            <label class="form-label" for="edit-sampling-rusak">Jumlah Barang Rusak / Tidak Sesuai</label>
+            <input type="number" id="edit-sampling-rusak" min="0" class="form-control" style="font-size:18px;font-weight:700;text-align:center"/>
+          </div>
+          <div class="g6-modal-footer">
+            <button type="button" onclick="window.closeEditSamplingModal()" class="btn btn-outline">Batal</button>
+            <button type="button" id="btn-save-edit-sampling" class="btn btn-primary">Simpan Perubahan</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </main>
-
-<!-- Modal Edit Sampling -->
-<div id="modal-edit-sampling" class="g6-modal-overlay hidden">
-  <div class="g6-modal-backdrop" onclick="window.closeEditSamplingModal()"></div>
-  <div class="g6-modal-card" style="max-width:380px">
-    <div class="g6-modal-header">
-      <h3 class="g6-modal-title">Edit Hasil Sampling</h3>
-      <button type="button" onclick="window.closeEditSamplingModal()" class="modal-close" aria-label="Tutup">
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3l8 8M11 3l-8 8"/></svg>
-      </button>
-    </div>
-    <div class="g6-modal-body">
-      <div class="form-group">
-        <label class="form-label" for="edit-sampling-rusak">Jumlah Barang Rusak / Tidak Sesuai</label>
-        <input type="number" id="edit-sampling-rusak" min="0" class="form-control" style="font-size:18px;font-weight:700;text-align:center"/>
-      </div>
-      <div class="g6-modal-footer">
-        <button type="button" onclick="window.closeEditSamplingModal()" class="btn btn-outline">Batal</button>
-        <button type="button" id="btn-save-edit-sampling" class="btn btn-primary">Simpan Perubahan</button>
-      </div>
-    </div>
-  </div>
-</div>
 
 <script type="module" src="/src/sampling.js"></script>
 </body>

@@ -45,6 +45,11 @@ function initSamplingPage() {
 }
 
 document.addEventListener('DOMContentLoaded', initSamplingPage);
+document.addEventListener('app:pageLoaded', () => {
+    if (window.location.pathname.endsWith('sampling.html')) {
+        initSamplingPage();
+    }
+});
 window.renderSamplingDashboard = loadSamplingData;
 
 async function fetchSamplingRows() {

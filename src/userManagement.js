@@ -384,3 +384,9 @@ if (document.readyState === 'loading') {
 } else {
     initUserManagement();
 }
+
+document.addEventListener('app:pageLoaded', () => {
+    if (window.location.pathname.endsWith('user_management.html')) {
+        initUserManagement();
+    }
+});

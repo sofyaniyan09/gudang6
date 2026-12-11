@@ -632,7 +632,10 @@ async function openNotificationsPopover(trigger) {
             if (badgeEl) badgeEl.textContent = `${rows.length} info`;
             listEl.querySelectorAll('[data-nav]').forEach(btn => {
                 btn.addEventListener('click', () => {
-                    window.location.href = btn.dataset.nav;
+                    const dest = btn.dataset.nav;
+                    closePopover();
+                    if (isInternalSpaUrl(dest)) navigateSpa(dest, true);
+                    else window.location.href = dest;
                 });
             });
         }
@@ -707,7 +710,10 @@ function executeCmdkItem(index) {
     if (!item) return;
     closeCmdk();
     if (item.action) item.action();
-    else if (item.href) window.location.href = item.href;
+    else if (item.href) {
+        if (isInternalSpaUrl(item.href)) navigateSpa(item.href, true);
+        else window.location.href = item.href;
+    }
 }
 
 function openCmdk() {
@@ -879,8 +885,18 @@ async function loadEChartsEngine() {
     return echartsPromise;
 }
 
+function disposeDisconnectedCharts() {
+    for (let i = activeCharts.length - 1; i >= 0; i--) {
+        if (!activeCharts[i].el || !activeCharts[i].el.isConnected) {
+            try { activeCharts[i].instance.dispose(); } catch {}
+            activeCharts.splice(i, 1);
+        }
+    }
+}
+
 export async function renderEChart(containerEl, buildOptionFn) {
     if (!containerEl) return null;
+    disposeDisconnectedCharts();
     containerEl.classList.add('skeleton', 'chart-skeleton');
     const echarts = await loadEChartsEngine();
     containerEl.classList.remove('skeleton', 'chart-skeleton');
@@ -902,8 +918,182 @@ export async function renderEChart(containerEl, buildOptionFn) {
     return instance;
 }
 
+const SPA_PAGES = ['dashboard.html', 'kelola_kapal.html', 'sampling.html', 'user_management.html', 'staff_dashboard.html'];
+let activeSpaNavigation = 0;
+
+function isInternalSpaUrl(href) {
+    if (!href) return false;
+    try {
+        const parsed = new URL(href, window.location.origin);
+        if (parsed.origin !== window.location.origin) return false;
+        return SPA_PAGES.some(page => parsed.pathname.endsWith('/' + page) || parsed.pathname === page);
+    } catch {
+        return false;
+    }
+}
+
+function updateActiveSidebarItem(pageKey) {
+    document.body.dataset.page = pageKey;
+    document.querySelectorAll('.sidebar-nav a.nav-link').forEach(link => {
+        const href = link.getAttribute('href') || '';
+        const navItem = NAV_ITEMS.find(item => href.endsWith(item.href));
+        const isActive = navItem ? navItem.key === pageKey : false;
+        link.classList.toggle('active', isActive);
+        if (isActive) {
+            link.setAttribute('aria-current', 'page');
+        } else {
+            link.removeAttribute('aria-current');
+        }
+    });
+}
+
+function getOrCreateSpaLoader() {
+    let bar = document.getElementById('g6-spa-loader');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'g6-spa-loader';
+        bar.style.cssText = 'position:fixed;top:0;left:0;height:2.5px;width:0%;opacity:0;background:var(--primary,#1abb9c);box-shadow:0 0 8px var(--primary,#1abb9c);z-index:9999;pointer-events:none;transition:width .22s ease,opacity .2s ease;';
+        document.body.appendChild(bar);
+    }
+    return bar;
+}
+
+export async function navigateSpa(targetUrl, pushHistory = true) {
+    const navToken = ++activeSpaNavigation;
+    closePopover();
+    closeModal();
+    closeCmdk();
+
+    const loader = getOrCreateSpaLoader();
+    loader.style.opacity = '1';
+    loader.style.width = '38%';
+
+    const currentWrapper = document.querySelector('main.main > .page-wrapper');
+    if (currentWrapper) {
+        currentWrapper.style.transition = 'opacity 110ms ease';
+        currentWrapper.style.opacity = '0.55';
+    }
+
+    try {
+        const res = await fetch(targetUrl, { credentials: 'same-origin' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const html = await res.text();
+        if (navToken !== activeSpaNavigation) return;
+
+        loader.style.width = '78%';
+
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(html, 'text/html');
+        const newWrapper = doc.querySelector('main.main > .page-wrapper');
+        if (!newWrapper || !currentWrapper) {
+            window.location.href = targetUrl;
+            return;
+        }
+
+        const nextPageKey = doc.body?.dataset?.page || '';
+        const nextCrumbRaw = doc.body?.dataset?.breadcrumb || 'Home';
+        const nextCrumbs = nextCrumbRaw.split('>').map(s => s.trim()).filter(Boolean);
+
+        disposeDisconnectedCharts();
+        for (let i = activeCharts.length - 1; i >= 0; i--) {
+            try { activeCharts[i].instance.dispose(); } catch {}
+            activeCharts.splice(i, 1);
+        }
+
+        document.title = doc.title;
+        currentWrapper.innerHTML = newWrapper.innerHTML;
+        const mainEl = document.querySelector('main.main');
+        if (mainEl) mainEl.scrollTop = 0;
+
+        if (pushHistory) {
+            window.history.pushState({ url: targetUrl }, '', targetUrl);
+        }
+
+        if (nextPageKey) updateActiveSidebarItem(nextPageKey);
+        setBreadcrumb(nextCrumbs.map((label, idx) => idx === 0 && label === 'Home' ? { label, href: 'dashboard.html' } : { label }));
+
+        // Ensure module scripts for the destination page are loaded before firing app:pageLoaded
+        const scriptPromises = [];
+        doc.querySelectorAll('script[type="module"][src]').forEach(s => {
+            const src = s.getAttribute('src');
+            if (!src) return;
+            const resolvedSrc = new URL(src, window.location.origin).pathname;
+            const alreadyLoaded = Array.from(document.querySelectorAll('script[type="module"][src]')).some(existing => {
+                try {
+                    return new URL(existing.getAttribute('src'), window.location.origin).pathname === resolvedSrc;
+                } catch {
+                    return false;
+                }
+            });
+            if (!alreadyLoaded) {
+                scriptPromises.push(new Promise(resolve => {
+                    const tag = document.createElement('script');
+                    tag.type = 'module';
+                    tag.src = src;
+                    tag.onload = resolve;
+                    tag.onerror = resolve;
+                    document.body.appendChild(tag);
+                }));
+            }
+        });
+
+        await Promise.all(scriptPromises);
+        if (navToken !== activeSpaNavigation) return;
+
+        requestAnimationFrame(() => {
+            currentWrapper.style.transition = 'opacity 160ms ease';
+            currentWrapper.style.opacity = '1';
+        });
+
+        loader.style.width = '100%';
+        setTimeout(() => {
+            loader.style.opacity = '0';
+            setTimeout(() => { loader.style.width = '0%'; }, 200);
+        }, 120);
+
+        document.dispatchEvent(new CustomEvent('app:pageLoaded', { detail: { url: targetUrl } }));
+    } catch (err) {
+        console.error('SPA navigation error:', err);
+        window.location.href = targetUrl;
+    }
+}
+
+function setupDesktopSPA() {
+    if (document.body.dataset.g6SpaBound === 'true') return;
+    document.body.dataset.g6SpaBound = 'true';
+
+    document.addEventListener('click', (e) => {
+        const link = e.target.closest('a[href]');
+        if (!link) return;
+        if (link.target === '_blank' || link.hasAttribute('download')) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+
+        const href = link.getAttribute('href');
+        if (!href || href.startsWith('#') || !isInternalSpaUrl(link.href)) return;
+
+        const targetUrlObj = new URL(link.href, window.location.origin);
+        if (targetUrlObj.pathname === window.location.pathname && targetUrlObj.search === window.location.search) {
+            e.preventDefault();
+            return;
+        }
+
+        e.preventDefault();
+        navigateSpa(targetUrlObj.pathname + targetUrlObj.search, true);
+    });
+
+    window.addEventListener('popstate', () => {
+        if (isInternalSpaUrl(window.location.href)) {
+            navigateSpa(window.location.pathname + window.location.search, false);
+        }
+    });
+}
+
 export function initGentelellaShell({ pageKey = 'dashboard', breadcrumb = ['Home'] } = {}) {
-    if (document.body.dataset.g6ShellInit === 'true') return;
+    if (document.body.dataset.g6ShellInit === 'true') {
+        updateActiveSidebarItem(pageKey);
+        setBreadcrumb(breadcrumb.map((label, idx) => idx === 0 && label === 'Home' ? { label, href: 'dashboard.html' } : { label }));
+        return;
+    }
     document.body.dataset.g6ShellInit = 'true';
 
     // 1. Render Sidebar & Topbar & Footer around main#main-content
@@ -1005,13 +1195,8 @@ export function initGentelellaShell({ pageKey = 'dashboard', breadcrumb = ['Home
     // 2. Initialize Breadcrumb
     setBreadcrumb(breadcrumb.map((label, idx) => idx === 0 && label === 'Home' ? { label, href: 'dashboard.html' } : { label }));
 
-    // 3. View transition meta
-    if (!document.querySelector('meta[name="view-transition"]')) {
-        const meta = document.createElement('meta');
-        meta.name = 'view-transition';
-        meta.content = 'same-origin';
-        document.head.appendChild(meta);
-    }
+    // 3. Setup Desktop SPA Router (keeps sidebar & topbar static across menu switches)
+    setupDesktopSPA();
 
     // 4. Sidebar rail toggle state
     const sidebarEl = document.querySelector('.sidebar');
@@ -1095,10 +1280,12 @@ export function initGentelellaShell({ pageKey = 'dashboard', breadcrumb = ['Home
     window.addEventListener('resize', () => {
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
+            disposeDisconnectedCharts();
             activeCharts.forEach(c => c.instance.resize());
         }, 120);
     });
     document.documentElement.addEventListener('themechange', () => {
+        disposeDisconnectedCharts();
         activeCharts.forEach(c => c.apply());
     });
 

@@ -175,97 +175,97 @@
         </div>
       </div>
     </div>
+
+    <!-- Modal: Tambah Pengguna -->
+    <div id="modal-add-user" class="g6-modal-overlay hidden">
+      <div id="modal-backdrop" class="g6-modal-backdrop"></div>
+      <div id="modal-content" class="g6-modal-card scale-95 opacity-0">
+        <div class="g6-modal-header">
+          <h3 class="g6-modal-title">Buat Akun Baru</h3>
+        </div>
+        <div class="g6-modal-body">
+          <form id="form-add-user" data-demo-submit="false" style="display:flex;flex-direction:column;gap:14px">
+            <div class="form-group" style="margin:0">
+              <label class="form-label" for="input-id-number">Nomor ID / NIK Staf</label>
+              <input type="text" id="input-id-number" required minlength="7" placeholder="Contoh: 2023001 (Min. 7 karakter)" class="form-control"/>
+            </div>
+            <div class="form-group" style="margin:0">
+              <label class="form-label" for="input-nama">Nama Lengkap Staf</label>
+              <input type="text" id="input-nama" required placeholder="Contoh: Budi Santoso" class="form-control"/>
+            </div>
+            <div class="form-group" style="margin:0">
+              <label class="form-label" for="input-password">Kata Sandi</label>
+              <input type="password" id="input-password" required minlength="6" placeholder="Minimal 6 karakter" class="form-control"/>
+            </div>
+            <div class="form-group" style="margin:0">
+              <label class="form-label" for="input-role">Hak Akses (Role)</label>
+              <select id="input-role" class="form-control">
+                <option value="staf">Staf (Petugas Lapangan)</option>
+                <option value="admin">Admin (Pengelola Sistem)</option>
+              </select>
+            </div>
+            <div id="add-user-error" class="hidden" style="color:var(--red);font-size:12.5px;background:var(--red-lt);padding:10px 12px;border-radius:6px"></div>
+            <div class="g6-modal-footer">
+              <button type="button" id="btn-cancel-user" class="btn btn-outline">Batal</button>
+              <button type="submit" id="btn-save-user" class="btn btn-primary">Simpan Akun</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Reset Sandi -->
+    <div id="modal-reset-password" class="g6-modal-overlay hidden">
+      <div id="modal-backdrop-reset" class="g6-modal-backdrop"></div>
+      <div id="modal-content-reset" class="g6-modal-card scale-95 opacity-0">
+        <div class="g6-modal-header">
+          <h3 class="g6-modal-title">Reset Kata Sandi</h3>
+        </div>
+        <div class="g6-modal-body">
+          <p style="font-size:13px;color:var(--text-secondary);margin:0 0 14px">
+            Atur kata sandi baru untuk <strong id="reset-target-name" style="color:var(--text)">-</strong>
+          </p>
+          <form id="form-reset-password" data-demo-submit="false" style="display:flex;flex-direction:column;gap:14px">
+            <input type="hidden" id="input-reset-uid"/>
+            <div class="form-group" style="margin:0">
+              <label class="form-label" for="input-new-password">Kata Sandi Baru</label>
+              <input type="password" id="input-new-password" required minlength="6" placeholder="Minimal 6 karakter" class="form-control"/>
+            </div>
+            <div id="reset-password-error" class="hidden" style="color:var(--red);font-size:12.5px;background:var(--red-lt);padding:10px 12px;border-radius:6px"></div>
+            <div class="g6-modal-footer">
+              <button type="button" id="btn-cancel-reset" class="btn btn-outline">Batal</button>
+              <button type="submit" id="btn-save-reset" class="btn btn-danger">Ubah Sandi</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Ubah Role -->
+    <div id="modal-change-role" class="g6-modal-overlay hidden">
+      <div id="modal-backdrop-role" class="g6-modal-backdrop"></div>
+      <div id="modal-content-role" class="g6-modal-card scale-95 opacity-0">
+        <div class="g6-modal-header">
+          <h3 class="g6-modal-title">Konfirmasi Ubah Role</h3>
+        </div>
+        <div class="g6-modal-body">
+          <p style="font-size:13px;color:var(--text-secondary);margin:0 0 14px;line-height:1.6">
+            Ubah role untuk <strong id="role-target-name" style="color:var(--text)">-</strong> menjadi <strong id="role-target-new" style="color:var(--primary)">-</strong>?
+          </p>
+          <form id="form-change-role" data-demo-submit="false" style="display:flex;flex-direction:column;gap:14px">
+            <input type="hidden" id="input-role-uid"/>
+            <input type="hidden" id="input-role-new"/>
+            <div id="change-role-error" class="hidden" style="color:var(--red);font-size:12.5px;background:var(--red-lt);padding:10px 12px;border-radius:6px"></div>
+            <div class="g6-modal-footer">
+              <button type="button" id="btn-cancel-role" class="btn btn-outline">Batal</button>
+              <button type="submit" id="btn-save-role" class="btn btn-primary">Ubah Role</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
   </div>
 </main>
-
-<!-- Modal: Tambah Pengguna -->
-<div id="modal-add-user" class="g6-modal-overlay hidden">
-  <div id="modal-backdrop" class="g6-modal-backdrop"></div>
-  <div id="modal-content" class="g6-modal-card scale-95 opacity-0">
-    <div class="g6-modal-header">
-      <h3 class="g6-modal-title">Buat Akun Baru</h3>
-    </div>
-    <div class="g6-modal-body">
-      <form id="form-add-user" data-demo-submit="false" style="display:flex;flex-direction:column;gap:14px">
-        <div class="form-group" style="margin:0">
-          <label class="form-label" for="input-id-number">Nomor ID / NIK Staf</label>
-          <input type="text" id="input-id-number" required minlength="7" placeholder="Contoh: 2023001 (Min. 7 karakter)" class="form-control"/>
-        </div>
-        <div class="form-group" style="margin:0">
-          <label class="form-label" for="input-nama">Nama Lengkap Staf</label>
-          <input type="text" id="input-nama" required placeholder="Contoh: Budi Santoso" class="form-control"/>
-        </div>
-        <div class="form-group" style="margin:0">
-          <label class="form-label" for="input-password">Kata Sandi</label>
-          <input type="password" id="input-password" required minlength="6" placeholder="Minimal 6 karakter" class="form-control"/>
-        </div>
-        <div class="form-group" style="margin:0">
-          <label class="form-label" for="input-role">Hak Akses (Role)</label>
-          <select id="input-role" class="form-control">
-            <option value="staf">Staf (Petugas Lapangan)</option>
-            <option value="admin">Admin (Pengelola Sistem)</option>
-          </select>
-        </div>
-        <div id="add-user-error" class="hidden" style="color:var(--red);font-size:12.5px;background:var(--red-lt);padding:10px 12px;border-radius:6px"></div>
-        <div class="g6-modal-footer">
-          <button type="button" id="btn-cancel-user" class="btn btn-outline">Batal</button>
-          <button type="submit" id="btn-save-user" class="btn btn-primary">Simpan Akun</button>
-        </div>
-      </form>
-    </div>
-  </div>
-</div>
-
-<!-- Modal: Reset Sandi -->
-<div id="modal-reset-password" class="g6-modal-overlay hidden">
-  <div id="modal-backdrop-reset" class="g6-modal-backdrop"></div>
-  <div id="modal-content-reset" class="g6-modal-card scale-95 opacity-0">
-    <div class="g6-modal-header">
-      <h3 class="g6-modal-title">Reset Kata Sandi</h3>
-    </div>
-    <div class="g6-modal-body">
-      <p style="font-size:13px;color:var(--text-secondary);margin:0 0 14px">
-        Atur kata sandi baru untuk <strong id="reset-target-name" style="color:var(--text)">-</strong>
-      </p>
-      <form id="form-reset-password" data-demo-submit="false" style="display:flex;flex-direction:column;gap:14px">
-        <input type="hidden" id="input-reset-uid"/>
-        <div class="form-group" style="margin:0">
-          <label class="form-label" for="input-new-password">Kata Sandi Baru</label>
-          <input type="password" id="input-new-password" required minlength="6" placeholder="Minimal 6 karakter" class="form-control"/>
-        </div>
-        <div id="reset-password-error" class="hidden" style="color:var(--red);font-size:12.5px;background:var(--red-lt);padding:10px 12px;border-radius:6px"></div>
-        <div class="g6-modal-footer">
-          <button type="button" id="btn-cancel-reset" class="btn btn-outline">Batal</button>
-          <button type="submit" id="btn-save-reset" class="btn btn-danger">Ubah Sandi</button>
-        </div>
-      </form>
-    </div>
-  </div>
-</div>
-
-<!-- Modal: Ubah Role -->
-<div id="modal-change-role" class="g6-modal-overlay hidden">
-  <div id="modal-backdrop-role" class="g6-modal-backdrop"></div>
-  <div id="modal-content-role" class="g6-modal-card scale-95 opacity-0">
-    <div class="g6-modal-header">
-      <h3 class="g6-modal-title">Konfirmasi Ubah Role</h3>
-    </div>
-    <div class="g6-modal-body">
-      <p style="font-size:13px;color:var(--text-secondary);margin:0 0 14px;line-height:1.6">
-        Ubah role untuk <strong id="role-target-name" style="color:var(--text)">-</strong> menjadi <strong id="role-target-new" style="color:var(--primary)">-</strong>?
-      </p>
-      <form id="form-change-role" data-demo-submit="false" style="display:flex;flex-direction:column;gap:14px">
-        <input type="hidden" id="input-role-uid"/>
-        <input type="hidden" id="input-role-new"/>
-        <div id="change-role-error" class="hidden" style="color:var(--red);font-size:12.5px;background:var(--red-lt);padding:10px 12px;border-radius:6px"></div>
-        <div class="g6-modal-footer">
-          <button type="button" id="btn-cancel-role" class="btn btn-outline">Batal</button>
-          <button type="submit" id="btn-save-role" class="btn btn-primary">Ubah Role</button>
-        </div>
-      </form>
-    </div>
-  </div>
-</div>
 
 <script type="module" src="/src/userManagement.js"></script>
 </body>

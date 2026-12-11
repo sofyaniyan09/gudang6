@@ -792,6 +792,15 @@ if (document.readyState === 'loading') {
     initKelolaKapal();
 }
 
+document.addEventListener('app:pageLoaded', () => {
+    if (window.location.pathname.endsWith('kelola_kapal.html')) {
+        currentFile = null;
+        currentCleanFileName = null;
+        currentContainer = null;
+        initKelolaKapal();
+    }
+});
+
 let currentPreviewUrls = [];
 let currentPreviewIndex = 0;
 
