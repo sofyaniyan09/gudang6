@@ -1,0 +1,375 @@
+/* Gudang 6 x Gentelella v4 Desktop Extensions (Scoped to desktop shell pages) */
+
+.hidden {
+  display: none !important;
+}
+
+.opacity-0 {
+  opacity: 0;
+}
+
+.opacity-100 {
+  opacity: 1;
+}
+
+.scale-95 {
+  transform: scale(0.95);
+}
+
+.scale-100 {
+  transform: scale(1);
+}
+
+@keyframes g6-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin {
+  animation: g6-spin 1s linear infinite;
+  display: inline-block;
+}
+
+/* Google Material Symbols fallback alignment inside buttons/tables */
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+  vertical-align: middle;
+  line-height: 1;
+  user-select: none;
+}
+
+/* Status pills matching Gentelella v4 & Gudang 6 v2 */
+.badge-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge-done {
+  background: var(--green-lt, rgba(47, 179, 68, 0.14));
+  color: var(--green, #2fb344);
+}
+
+.badge-progress {
+  background: var(--yellow-lt, rgba(245, 159, 0, 0.14));
+  color: var(--yellow, #d97706);
+}
+
+[data-theme="dark"] .badge-progress {
+  color: #fbbf24;
+}
+
+.badge-waiting {
+  background: var(--bg-surface-secondary);
+  color: var(--text-muted);
+  border: 1px solid var(--border-color);
+}
+
+.badge-danger {
+  background: var(--red-lt, rgba(214, 57, 57, 0.14));
+  color: var(--red, #d63939);
+}
+
+.badge-blue {
+  background: var(--blue-lt, rgba(6, 111, 209, 0.14));
+  color: var(--azure, #4299e1);
+}
+
+/* Expandable search pill (ported from Gudang 6 v2 kelola_kapal.html) */
+.expandable-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.expandable-search input {
+  width: 34px;
+  height: 34px;
+  padding: 0 8px 0 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 12.5px;
+  outline: none;
+  cursor: pointer;
+  transition: width 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.2s, background 0.2s, box-shadow 0.2s;
+}
+
+.expandable-search input::placeholder {
+  color: transparent;
+}
+
+.expandable-search input:focus,
+.expandable-search input.has-value {
+  width: 240px;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-lt);
+  cursor: text;
+}
+
+.expandable-search input:focus::placeholder,
+.expandable-search input.has-value::placeholder {
+  color: var(--text-muted);
+}
+
+.expandable-search .search-icon {
+  position: absolute;
+  left: 10px;
+  pointer-events: none;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+}
+
+/* Table row utilities */
+.clickable-row {
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.clickable-row:hover {
+  background: var(--bg-surface-secondary) !important;
+}
+
+.sticky-table-scroll {
+  overflow: auto;
+  max-height: calc(100vh - 280px);
+}
+
+.sticky-table-scroll .table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-surface-secondary);
+}
+
+.cell-mono {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  font-size: 12px;
+}
+
+/* Gentelella progress thin track */
+.progress-thin {
+  height: 5px;
+  width: 100%;
+  background: var(--bg-surface-secondary);
+  border: 1px solid var(--border-color-light);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.progress-thin .bar {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.5s ease;
+}
+
+/* Custom static modals inside sampling/user_management styling aligned with Gentelella */
+.g6-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.g6-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.g6-modal-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 460px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg, 8px);
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.25), 0 0 0 1px var(--border-translucent);
+  color: var(--text);
+  transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), opacity 0.18s ease;
+}
+
+.g6-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-color-light);
+}
+
+.g6-modal-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.g6-modal-body {
+  padding: 18px 20px;
+}
+
+.g6-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 16px;
+  margin-top: 12px;
+  border-top: 1px solid var(--border-color-light);
+}
+
+/* Ensure AI Assistant FAB does not collide with footer on desktop */
+#btn-ai-fab {
+  bottom: 24px !important;
+  right: 24px !important;
+}
+
+.tb-ai-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  width: auto !important;
+  height: 32px;
+  border-radius: 999px !important;
+  background: var(--primary-lt) !important;
+  color: var(--primary) !important;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.tb-ai-btn:hover {
+  border-color: var(--primary);
+}
+
+/* Dashboard Ongoing Container List rows */
+.g6-ongoing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-color-light);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.g6-ongoing-row:last-child {
+  border-bottom: none;
+}
+
+.g6-ongoing-row:hover {
+  background: var(--bg-surface-secondary);
+}
+
+/* Filter bar inside card header */
+.g6-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.g6-filters .search-box {
+  flex: 0 1 260px;
+  min-width: 190px;
+}
+
+/* Theme customizer modal swatches */
+.theme-swatches-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.theme-swatch-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.15s, border-color 0.15s;
+}
+
+.theme-swatch-btn:hover {
+  transform: scale(1.08);
+}
+
+.theme-swatch-btn.active {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--bg-surface) inset;
+}
+
+/* Breadcrumb interactive items */
+.breadcrumb-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.breadcrumb-link-btn:hover {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+/* Sampling table grouped cells */
+.g6-sampling-table td {
+  vertical-align: middle;
+}
+
+.g6-thumb-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+  max-width: 132px;
+  margin: 0 auto;
+}
+
+.g6-thumb-img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.g6-thumb-img:hover {
+  transform: scale(1.08);
+}
+
+/* Sidebar brand logo image */
+.sidebar-brand-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: contain;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 2px;
+}

@@ -1,190 +1,272 @@
-<!DOCTYPE html><html lang="en" class="dark"><head>
-  <!-- Sidebar State Initialization -->
+<!DOCTYPE html>
+<html lang="id" data-sw="off">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
 <script>
   (function() {
-    if (localStorage.getItem('sidebar_collapsed') === 'true') {
-      document.documentElement.classList.add('sidebar-collapsed');
-    }
-    if (localStorage.getItem('theme') === 'light') {
-      document.documentElement.classList.remove('dark');
-    }
-    
     if (window.innerWidth <= 768) {
       document.documentElement.style.display = 'none';
       window.location.replace('staff.html');
+      return;
     }
+    try {
+      var t = localStorage.getItem('theme');
+      var d = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', t || (d ? 'dark' : 'light'));
+    } catch (e) {}
+    try {
+      var r = localStorage.getItem('gentelella:sidebar-rail');
+      if (r === '1' && window.matchMedia('(min-width: 769px)').matches) {
+        document.documentElement.classList.add('sidebar-rail');
+        new MutationObserver(function(m, o) {
+          if (document.body) {
+            document.body.classList.add('sidebar-rail');
+            o.disconnect();
+          }
+        }).observe(document.documentElement, { childList: true });
+      }
+    } catch (e) {}
+    try {
+      var ov = localStorage.getItem('gentelella:theme-overrides') || sessionStorage.getItem('gentelella:theme-overrides');
+      if (ov) {
+        var a = JSON.parse(ov);
+        if (a) {
+          var hex = (a.primary && a.primary !== '#0f1623') ? a.primary : '#1ABB9C';
+          var hexDk = (a.primaryDk && a.primary !== '#0f1623') ? a.primaryDk : '#169f85';
+          var mc = hex.replace('#', '').match(/^([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+          var lt = mc ? 'rgba(' + parseInt(mc[1], 16) + ',' + parseInt(mc[2], 16) + ',' + parseInt(mc[3], 16) + ',0.1)' : hex;
+          var sb = '';
+          if (a.sidebarBg === 'primary') {
+            sb = '.sidebar{background:' + hex + '!important;--sidebar-bg:' + hex + '!important;--sidebar-active:rgba(255,255,255,0.18)!important;--sidebar-text:rgba(255,255,255,0.75)!important;--sidebar-text-active:#fff!important;--sidebar-text-hover:#fff!important;--sidebar-hover:rgba(255,255,255,0.12)!important;--sidebar-border:rgba(255,255,255,0.18)!important;}';
+          } else if (a.sidebarBg === '#ffffff') {
+            sb = '.sidebar{background:#ffffff!important;--sidebar-bg:#ffffff!important;--sidebar-text:var(--text-secondary)!important;--sidebar-text-active:var(--primary)!important;--sidebar-text-hover:var(--text)!important;--sidebar-hover:var(--bg-surface-secondary)!important;--sidebar-active:var(--primary-lt)!important;--sidebar-border:var(--border-color-light)!important;}.sidebar .brand-name{color:var(--text,#1e293b)!important;}';
+          } else if (a.sidebarBg) {
+            sb = '.sidebar{background:' + a.sidebarBg + '!important;--sidebar-bg:' + a.sidebarBg + '!important;}';
+          }
+          var rad = (typeof a.radius === 'number') ? a.radius : 6;
+          var fz = (typeof a.fontSize === 'number') ? (a.fontSize / 16) : 0.875;
+          var sw = (typeof a.sidebarW === 'number') ? a.sidebarW : 252;
+          var st = document.getElementById('theme-overrides') || document.createElement('style');
+          st.id = 'theme-overrides';
+          st.textContent = ':root{--primary:' + hex + '!important;--primary-dk:' + hexDk + '!important;--primary-lt:' + lt + '!important;--radius:' + rad + 'px!important;--radius-sm:' + Math.max(0, rad - 2) + 'px!important;--radius-lg:' + (rad + 2) + 'px!important;--sidebar-w:' + sw + 'px!important;--font-size:' + fz + 'rem!important;}body{font-size:' + fz + 'rem!important;}' + sb;
+          if (!st.parentNode) document.head.appendChild(st);
+        }
+      }
+    } catch (e) {}
   })();
 </script>
-<meta charset="utf-8">
-<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport">
-<title>User Management - Inventaris Gudang 6</title>
-<link rel="manifest" href="/manifest.json?v=3" />
-<link rel="icon" type="image/png" href="/apple-touch-icon.png?v=3" />
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" />
-<meta name="theme-color" content="#10131b" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black" />
-<meta name="apple-mobile-web-app-title" content="Gudang 6" />
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
-
-
-
+<title>User Management | Gudang 6</title>
+<link rel="icon" href="/images/favicon.svg" type="image/svg+xml"/>
+<link rel="manifest" href="/manifest.json?v=3"/>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3"/>
+<meta name="theme-color" content="#1ABB9C"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Gudang 6"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="/assets/main-v4-DB_ReeJG.css"/>
+<link rel="stylesheet" href="/assets/gentelella-gudang6.css"/>
 <script type="module">
   import { requireAuth } from './src/auth.js';
   requireAuth('admin');
 </script>
-    <link rel="stylesheet" href="/assets/tailwind.css"/>
 </head>
-<body class="bg-background text-on-background flex flex-col md:flex-row min-h-screen">
+<body data-shell="admin" data-page="user-management" data-breadcrumb="Home > User Management">
+<a class="skip-link" href="#main-content">Lewati ke konten utama</a>
 
-<!-- SideNavBar (Desktop) -->
-
-<div id="main-content" class="flex-1 flex flex-col md:ml-64 relative min-w-0 content-wrapper h-screen">
-  <!-- Header -->
-  
-  <main class="flex-1 overflow-y-auto flex flex-col pb-20 md:pb-0 min-w-0">
-
-  <!-- Page Header Configuration for SPA -->
-  <div id="page-header-config" class="hidden">
-    <div class="page-title">User Management</div>
-    <div class="left-actions"></div>
-    <div class="right-actions">
-        <button id="btn-add-user" class="flex items-center gap-2 bg-primary-container text-on-primary-container px-4 py-2 rounded-lg font-label-md text-label-md hover:bg-primary-container/90 transition-colors">
-            <span class="material-symbols-outlined text-[18px]">add</span> Tambah Pengguna
-        </button>
+<main id="main-content" tabindex="-1" class="main">
+  <div class="page-wrapper">
+    <div class="page-header">
+      <div class="page-header-row" style="gap:12px;flex-wrap:wrap">
+        <div>
+          <div class="page-pretitle">Admin</div>
+          <h1 class="page-title">User Management</h1>
+        </div>
+        <div class="page-actions" style="display:flex;align-items:center;gap:8px">
+          <button type="button" id="btn-refresh-users" class="btn btn-outline btn-sm">Refresh</button>
+          <button type="button" id="btn-add-user" class="btn btn-primary btn-sm">+ Tambah Pengguna</button>
+        </div>
+      </div>
     </div>
-  </div>
 
-  <div class="pb-lg pt-6 lg:pt-8 w-full max-w-[1536px] px-4 md:px-6 mx-auto">
-  <!-- Data Table Card -->
-<div class="glass-panel rounded-2xl p-2 sm:p-4 lg:px-6 lg:py-4 border border-white/10 relative overflow-hidden flex flex-col custom-scrollbar">
-<!-- Responsive Table Wrapper -->
-<div class="overflow-x-auto w-full max-h-[65vh] pb-4 custom-scrollbar">
-<table class="w-full text-left border-collapse min-w-[800px]">
-<thead class="sticky top-0 z-20 bg-surface-container-lowest">
-<tr class="border-b border-surface-variant text-on-surface-variant">
-<th class="py-3 px-4 font-label-md uppercase tracking-wider">ID Staf</th>
-<th class="py-3 px-4 font-label-md uppercase tracking-wider">Nama Lengkap</th>
-<th class="py-3 px-4 font-label-md uppercase tracking-wider">Role</th>
-<th class="py-3 px-4 font-label-md uppercase tracking-wider">Dibuat Pada</th>
-<th class="py-3 px-4 font-label-md uppercase tracking-wider text-right">Aksi</th>
-</tr>
-</thead>
-<tbody id="user-table-body" class="font-body-md text-body-md text-on-surface divide-y divide-surface-variant">
-    <tr>
-        <td colspan="5" class="py-8 text-center text-on-surface-variant">
-            <span class="material-symbols-outlined animate-spin text-[24px] mb-2">progress_activity</span>
-            <p>Memuat data...</p>
-        </td>
-    </tr>
-</tbody>
-</table>
-</div>
-</div>
-</div>
+    <!-- 3 Stat Cards -->
+    <div class="row col-3" style="margin-bottom:16px">
+      <div class="card">
+        <div class="stat">
+          <div class="stat-icon teal">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="8" r="4"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/></svg>
+          </div>
+          <div class="stat-content">
+            <div class="stat-label">Total Pengguna</div>
+            <div class="stat-value-row"><span class="stat-value" id="stat-total-users">0</span></div>
+            <div class="stat-subtext">Akun terdaftar aktif</div>
+          </div>
+        </div>
+      </div>
 
-  <!-- Modal Add User -->
-  <div id="modal-add-user" class="fixed inset-0 z-50 flex items-center justify-center hidden">
-    <div id="modal-backdrop" class="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity opacity-0"></div>
-    <div id="modal-content" class="bg-surface-container-high w-full max-w-md rounded-2xl border border-white/10 shadow-2xl p-6 relative z-10 scale-95 opacity-0 transition-all duration-300">
-      <h2 class="text-title-lg font-bold text-on-surface mb-6">Tambah Pengguna Baru</h2>
-      <form id="form-add-user" class="space-y-4">
-        <div id="add-user-error" class="hidden bg-error/20 text-error px-4 py-3 rounded-xl text-label-md font-medium border border-error/30"></div>
-        
-        <div>
-          <label class="block text-label-sm font-medium text-on-surface-variant mb-1">ID Staf (Sesuai ID Card)</label>
-          <input type="text" id="input-id-number" required minlength="7" class="w-full bg-surface-container-low border border-white/10 rounded-xl px-4 py-2.5 text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" placeholder="Ketik ID Staf...">
+      <div class="card">
+        <div class="stat">
+          <div class="stat-icon blue">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 1l3 6 6 .9-4.5 4.4 1 6.7L12 16l-5.5 3 1-6.7L3 7.9 9 7z"/></svg>
+          </div>
+          <div class="stat-content">
+            <div class="stat-label">Administrator</div>
+            <div class="stat-value-row"><span class="stat-value" id="stat-total-admins">0</span></div>
+            <div class="stat-subtext">Super Admin &amp; Admin</div>
+          </div>
         </div>
-        <div>
-          <label class="block text-label-sm font-medium text-on-surface-variant mb-1">Nama Lengkap</label>
-          <input type="text" id="input-nama" required class="w-full bg-surface-container-low border border-white/10 rounded-xl px-4 py-2.5 text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" placeholder="Ketik nama lengkap...">
+      </div>
+
+      <div class="card">
+        <div class="stat">
+          <div class="stat-icon yellow">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+          </div>
+          <div class="stat-content">
+            <div class="stat-label">Staf Lapangan</div>
+            <div class="stat-value-row"><span class="stat-value" id="stat-total-staff">0</span></div>
+            <div class="stat-subtext">Petugas QC Gudang 6</div>
+          </div>
         </div>
-        <div>
-          <label class="block text-label-sm font-medium text-on-surface-variant mb-1">Role</label>
-          <select id="input-role" required class="w-full bg-surface-container-low border border-white/10 rounded-xl px-4 py-2.5 text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors">
-            <option value="staf">Staf</option>
+      </div>
+    </div>
+
+    <!-- Users Table Card -->
+    <div class="card">
+      <div class="card-header" style="gap:12px;flex-wrap:wrap">
+        <div class="g6-filters">
+          <div class="search-box">
+            <svg class="s-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="5"/><path d="M11 11l3.5 3.5"/></svg>
+            <input type="text" id="users-search" placeholder="Cari nama atau nomor ID..." aria-label="Cari pengguna"/>
+          </div>
+          <select class="form-control" id="filter-role" style="width:160px;height:34px" aria-label="Filter role">
+            <option value="">Semua role</option>
             <option value="admin">Admin</option>
+            <option value="staf">Staf</option>
           </select>
         </div>
-        <div>
-          <label class="block text-label-sm font-medium text-on-surface-variant mb-1">Password</label>
-          <input type="password" id="input-password" required minlength="6" class="w-full bg-surface-container-low border border-white/10 rounded-xl px-4 py-2.5 text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" placeholder="Min. 6 karakter">
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive sticky-table-scroll">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>ID Staf</th>
+                <th>Nama Pengguna</th>
+                <th>Role</th>
+                <th>Tanggal Dibuat</th>
+                <th style="text-align:right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="user-table-body">
+              <tr>
+                <td colspan="5" style="padding:36px;text-align:center;color:var(--text-muted)">
+                  <span class="material-symbols-outlined animate-spin" style="font-size:28px;color:var(--primary);display:block;margin-bottom:8px">sync</span>
+                  Memuat daftar pengguna...
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-        
-        <div class="flex gap-3 pt-4 mt-6 border-t border-white/10">
-          <button type="button" id="btn-cancel-user" class="flex-1 py-2.5 rounded-xl border border-white/10 text-on-surface hover:bg-surface-container transition-colors font-label-md">Batal</button>
-          <button type="submit" id="btn-save-user" class="flex-1 py-2.5 rounded-xl bg-primary text-on-primary hover:bg-primary/90 transition-colors font-label-md font-semibold flex items-center justify-center gap-2">
-            <span>Simpan</span>
-          </button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- Modal: Tambah Pengguna -->
+<div id="modal-add-user" class="g6-modal-overlay hidden">
+  <div id="modal-backdrop" class="g6-modal-backdrop"></div>
+  <div id="modal-content" class="g6-modal-card scale-95 opacity-0">
+    <div class="g6-modal-header">
+      <h3 class="g6-modal-title">Buat Akun Baru</h3>
+    </div>
+    <div class="g6-modal-body">
+      <form id="form-add-user" data-demo-submit="false" style="display:flex;flex-direction:column;gap:14px">
+        <div class="form-group" style="margin:0">
+          <label class="form-label" for="input-id-number">Nomor ID / NIK Staf</label>
+          <input type="text" id="input-id-number" required minlength="7" placeholder="Contoh: 2023001 (Min. 7 karakter)" class="form-control"/>
+        </div>
+        <div class="form-group" style="margin:0">
+          <label class="form-label" for="input-nama">Nama Lengkap Staf</label>
+          <input type="text" id="input-nama" required placeholder="Contoh: Budi Santoso" class="form-control"/>
+        </div>
+        <div class="form-group" style="margin:0">
+          <label class="form-label" for="input-password">Kata Sandi</label>
+          <input type="password" id="input-password" required minlength="6" placeholder="Minimal 6 karakter" class="form-control"/>
+        </div>
+        <div class="form-group" style="margin:0">
+          <label class="form-label" for="input-role">Hak Akses (Role)</label>
+          <select id="input-role" class="form-control">
+            <option value="staf">Staf (Petugas Lapangan)</option>
+            <option value="admin">Admin (Pengelola Sistem)</option>
+          </select>
+        </div>
+        <div id="add-user-error" class="hidden" style="color:var(--red);font-size:12.5px;background:var(--red-lt);padding:10px 12px;border-radius:6px"></div>
+        <div class="g6-modal-footer">
+          <button type="button" id="btn-cancel-user" class="btn btn-outline">Batal</button>
+          <button type="submit" id="btn-save-user" class="btn btn-primary">Simpan Akun</button>
         </div>
       </form>
     </div>
   </div>
+</div>
 
-  <!-- Modal Reset Password -->
-  <div id="modal-reset-password" class="fixed inset-0 z-50 flex items-center justify-center hidden">
-    <div id="modal-backdrop-reset" class="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity opacity-0"></div>
-    <div id="modal-content-reset" class="bg-surface-container-high w-full max-w-md rounded-2xl border border-white/10 shadow-2xl p-6 relative z-10 scale-95 opacity-0 transition-all duration-300">
-      <h2 class="text-title-lg font-bold text-on-surface mb-2">Reset Password</h2>
-      <p class="text-label-md text-on-surface-variant mb-6">Reset password untuk <strong id="reset-target-name" class="text-on-surface"></strong>.</p>
-      <form id="form-reset-password" class="space-y-4">
-        <input type="hidden" id="input-reset-uid">
-        <div id="reset-password-error" class="hidden bg-error/20 text-error px-4 py-3 rounded-xl text-label-md font-medium border border-error/30"></div>
-        
-        <div>
-          <label class="block text-label-sm font-medium text-on-surface-variant mb-1">Password Baru</label>
-          <input type="password" id="input-new-password" required minlength="6" class="w-full bg-surface-container-low border border-white/10 rounded-xl px-4 py-2.5 text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" placeholder="Masukkan password baru">
+<!-- Modal: Reset Sandi -->
+<div id="modal-reset-password" class="g6-modal-overlay hidden">
+  <div id="modal-backdrop-reset" class="g6-modal-backdrop"></div>
+  <div id="modal-content-reset" class="g6-modal-card scale-95 opacity-0">
+    <div class="g6-modal-header">
+      <h3 class="g6-modal-title">Reset Kata Sandi</h3>
+    </div>
+    <div class="g6-modal-body">
+      <p style="font-size:13px;color:var(--text-secondary);margin:0 0 14px">
+        Atur kata sandi baru untuk <strong id="reset-target-name" style="color:var(--text)">-</strong>
+      </p>
+      <form id="form-reset-password" data-demo-submit="false" style="display:flex;flex-direction:column;gap:14px">
+        <input type="hidden" id="input-reset-uid"/>
+        <div class="form-group" style="margin:0">
+          <label class="form-label" for="input-new-password">Kata Sandi Baru</label>
+          <input type="password" id="input-new-password" required minlength="6" placeholder="Minimal 6 karakter" class="form-control"/>
         </div>
-        
-        <div class="flex gap-3 pt-4 mt-6 border-t border-white/10">
-          <button type="button" id="btn-cancel-reset" class="flex-1 py-2.5 rounded-xl border border-white/10 text-on-surface hover:bg-surface-container transition-colors font-label-md">Batal</button>
-          <button type="submit" id="btn-save-reset" class="flex-1 py-2.5 rounded-xl bg-primary text-on-primary hover:bg-primary/90 transition-colors font-label-md font-semibold flex items-center justify-center gap-2">
-            <span>Reset</span>
-          </button>
+        <div id="reset-password-error" class="hidden" style="color:var(--red);font-size:12.5px;background:var(--red-lt);padding:10px 12px;border-radius:6px"></div>
+        <div class="g6-modal-footer">
+          <button type="button" id="btn-cancel-reset" class="btn btn-outline">Batal</button>
+          <button type="submit" id="btn-save-reset" class="btn btn-danger">Ubah Sandi</button>
         </div>
       </form>
     </div>
   </div>
-  
-  <!-- Modal Change Role -->
-  <div id="modal-change-role" class="fixed inset-0 z-50 flex items-center justify-center hidden">
-    <div id="modal-backdrop-role" class="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity opacity-0"></div>
-    <div id="modal-content-role" class="bg-surface-container-high w-full max-w-md rounded-2xl border border-white/10 shadow-2xl p-6 relative z-10 scale-95 opacity-0 transition-all duration-300">
-      <h2 class="text-title-lg font-bold text-on-surface mb-2">Ubah Role Pengguna</h2>
-      <p class="text-label-md text-on-surface-variant mb-6">Apakah Anda yakin ingin mengubah role <strong id="role-target-name" class="text-on-surface"></strong> menjadi <strong id="role-target-new" class="text-primary"></strong>?</p>
-      <form id="form-change-role" class="space-y-4">
-        <input type="hidden" id="input-role-uid">
-        <input type="hidden" id="input-role-new">
-        <div id="change-role-error" class="hidden bg-error/20 text-error px-4 py-3 rounded-xl text-label-md font-medium border border-error/30"></div>
-        
-        <div class="flex gap-3 pt-4 mt-6 border-t border-white/10">
-          <button type="button" id="btn-cancel-role" class="flex-1 py-2.5 rounded-xl border border-white/10 text-on-surface hover:bg-surface-container transition-colors font-label-md">Batal</button>
-          <button type="submit" id="btn-save-role" class="flex-1 py-2.5 rounded-xl bg-primary text-on-primary hover:bg-primary/90 transition-colors font-label-md font-semibold flex items-center justify-center gap-2">
-            <span>Ubah Role</span>
-          </button>
+</div>
+
+<!-- Modal: Ubah Role -->
+<div id="modal-change-role" class="g6-modal-overlay hidden">
+  <div id="modal-backdrop-role" class="g6-modal-backdrop"></div>
+  <div id="modal-content-role" class="g6-modal-card scale-95 opacity-0">
+    <div class="g6-modal-header">
+      <h3 class="g6-modal-title">Konfirmasi Ubah Role</h3>
+    </div>
+    <div class="g6-modal-body">
+      <p style="font-size:13px;color:var(--text-secondary);margin:0 0 14px;line-height:1.6">
+        Ubah role untuk <strong id="role-target-name" style="color:var(--text)">-</strong> menjadi <strong id="role-target-new" style="color:var(--primary)">-</strong>?
+      </p>
+      <form id="form-change-role" data-demo-submit="false" style="display:flex;flex-direction:column;gap:14px">
+        <input type="hidden" id="input-role-uid"/>
+        <input type="hidden" id="input-role-new"/>
+        <div id="change-role-error" class="hidden" style="color:var(--red);font-size:12.5px;background:var(--red-lt);padding:10px 12px;border-radius:6px"></div>
+        <div class="g6-modal-footer">
+          <button type="button" id="btn-cancel-role" class="btn btn-outline">Batal</button>
+          <button type="submit" id="btn-save-role" class="btn btn-primary">Ubah Role</button>
         </div>
       </form>
     </div>
   </div>
-</main></div>
+</div>
 
-
-<!-- Decorative Floating Action Button (Mobile Contextual - Only if needed, suppressed per instructions for general dashboard, but keeping a subtle hint if required by future logic. Omitted here for cleaner dashboard canvas as per standard iOS style unless specific action is paramount). -->
-<!-- Removed FAB to maintain clean bento canvas -->
-
-<script type="module" src="/src/upload.js"></script>
 <script type="module" src="/src/userManagement.js"></script>
-
-<script type="module">
-  import { logout } from './src/auth.js';
-  document.getElementById('btn-logout')?.addEventListener('click', () => {
-    logout();
-  });
-</script>
-
-
-
-  <script type="module" src="/src/components/Navigation.js"></script>
-</body></html>
+</body>
+</html>

@@ -1,192 +1,215 @@
-<!DOCTYPE html><html lang="en" class="dark"><head>
-    <!-- Sidebar State Initialization -->
+<!DOCTYPE html>
+<html lang="id" data-sw="off">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
 <script>
-    (function() {
-        if (localStorage.getItem('sidebar_collapsed') === 'true') {
-            document.documentElement.classList.add('sidebar-collapsed');
+  (function() {
+    if (window.innerWidth <= 768) {
+      document.documentElement.style.display = 'none';
+      window.location.replace('staff.html');
+      return;
+    }
+    try {
+      var t = localStorage.getItem('theme');
+      var d = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', t || (d ? 'dark' : 'light'));
+    } catch (e) {}
+    try {
+      var r = localStorage.getItem('gentelella:sidebar-rail');
+      if (r === '1' && window.matchMedia('(min-width: 769px)').matches) {
+        document.documentElement.classList.add('sidebar-rail');
+        new MutationObserver(function(m, o) {
+          if (document.body) {
+            document.body.classList.add('sidebar-rail');
+            o.disconnect();
+          }
+        }).observe(document.documentElement, { childList: true });
+      }
+    } catch (e) {}
+    try {
+      var ov = localStorage.getItem('gentelella:theme-overrides') || sessionStorage.getItem('gentelella:theme-overrides');
+      if (ov) {
+        var a = JSON.parse(ov);
+        if (a) {
+          var hex = (a.primary && a.primary !== '#0f1623') ? a.primary : '#1ABB9C';
+          var hexDk = (a.primaryDk && a.primary !== '#0f1623') ? a.primaryDk : '#169f85';
+          var mc = hex.replace('#', '').match(/^([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+          var lt = mc ? 'rgba(' + parseInt(mc[1], 16) + ',' + parseInt(mc[2], 16) + ',' + parseInt(mc[3], 16) + ',0.1)' : hex;
+          var sb = '';
+          if (a.sidebarBg === 'primary') {
+            sb = '.sidebar{background:' + hex + '!important;--sidebar-bg:' + hex + '!important;--sidebar-active:rgba(255,255,255,0.18)!important;--sidebar-text:rgba(255,255,255,0.75)!important;--sidebar-text-active:#fff!important;--sidebar-text-hover:#fff!important;--sidebar-hover:rgba(255,255,255,0.12)!important;--sidebar-border:rgba(255,255,255,0.18)!important;}';
+          } else if (a.sidebarBg === '#ffffff') {
+            sb = '.sidebar{background:#ffffff!important;--sidebar-bg:#ffffff!important;--sidebar-text:var(--text-secondary)!important;--sidebar-text-active:var(--primary)!important;--sidebar-text-hover:var(--text)!important;--sidebar-hover:var(--bg-surface-secondary)!important;--sidebar-active:var(--primary-lt)!important;--sidebar-border:var(--border-color-light)!important;}.sidebar .brand-name{color:var(--text,#1e293b)!important;}';
+          } else if (a.sidebarBg) {
+            sb = '.sidebar{background:' + a.sidebarBg + '!important;--sidebar-bg:' + a.sidebarBg + '!important;}';
+          }
+          var rad = (typeof a.radius === 'number') ? a.radius : 6;
+          var fz = (typeof a.fontSize === 'number') ? (a.fontSize / 16) : 0.875;
+          var sw = (typeof a.sidebarW === 'number') ? a.sidebarW : 252;
+          var st = document.getElementById('theme-overrides') || document.createElement('style');
+          st.id = 'theme-overrides';
+          st.textContent = ':root{--primary:' + hex + '!important;--primary-dk:' + hexDk + '!important;--primary-lt:' + lt + '!important;--radius:' + rad + 'px!important;--radius-sm:' + Math.max(0, rad - 2) + 'px!important;--radius-lg:' + (rad + 2) + 'px!important;--sidebar-w:' + sw + 'px!important;--font-size:' + fz + 'rem!important;}body{font-size:' + fz + 'rem!important;}' + sb;
+          if (!st.parentNode) document.head.appendChild(st);
         }
-        if (localStorage.getItem('theme') === 'light') {
-            document.documentElement.classList.remove('dark');
-        }
-        
-        if (window.innerWidth <= 768) {
-            document.documentElement.style.display = 'none';
-            window.location.replace('staff.html');
-        }
-    })();
+      }
+    } catch (e) {}
+  })();
 </script>
-<meta charset="utf-8">
-<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport">
-<title>Data Sampling</title>
-<link rel="manifest" href="/manifest.json?v=3" />
-<link rel="icon" type="image/png" href="/apple-touch-icon.png?v=3" />
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" />
-<meta name="theme-color" content="#10131b" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black" />
-<meta name="apple-mobile-web-app-title" content="Gudang 6" />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
-<style>
-  /* Safari/WebKit fix for sticky table headers with border-collapse */
-  .custom-scrollbar table thead th {
-    position: -webkit-sticky;
-    position: sticky;
-    top: 0;
-    z-index: 30;
-    box-shadow: inset 0 -1px 0 0 #414754; /* border-surface-variant */
-  }
-  #view-ships th { background-color: var(--color-surface-container); }
-  #view-containers th, #view-items th { background-color: var(--color-surface-container-lowest); }
-</style>
-
-
-
-    <link rel="stylesheet" href="/assets/tailwind.css"/>
-</head>
-<body class="bg-background text-on-background font-body-md antialiased flex h-screen overflow-hidden">
-<!-- SideNavBar (Desktop) -->
-
-<!-- Main Content Wrapper -->
-<div id="main-content" class="flex-1 flex flex-col md:ml-64 relative min-w-0 content-wrapper h-screen">
-<!-- TopAppBar -->
-
-  <main class="flex-1 overflow-hidden flex flex-col pb-4 pt-6 lg:pt-8 w-full max-w-[1536px] px-2 md:px-6 mx-auto bg-background min-w-0">
-  <!-- Page Header Configuration for SPA -->
-  <div id="page-header-config" class="hidden">
-    <div class="page-title"><span id="main-title-text">Data Sampling</span>
-  <span id="breadcrumb-separator" class="hidden text-on-surface-variant text-[18px]">/</span>
-  <span id="container-title" class="hidden text-primary"></span></div>
-    <div class="left-actions"><button id="btn-back-to-files" class="hidden text-on-surface-variant hover:text-on-surface transition-colors"><span class="material-symbols-outlined text-[24px]">arrow_back</span></button></div>
-    <div class="right-actions"><!-- Search will be dynamically cloned --></div>
-  </div>
-  <!-- Original right side search will be handled by Navigation.js -->
-  <div id="original-search-placeholder" class="hidden"><div class="flex items-center gap-2 text-on-surface-variant">
-  <!-- Search Input (Collapsible) -->
-  <div class="relative flex items-center justify-end">
-    <div class="absolute left-1 w-9 h-9 flex items-center justify-center text-on-surface-variant pointer-events-none z-10">
-      <span class="material-symbols-outlined text-[20px]">search</span>
-    </div>
-    <input type="text" id="appbar-search-input" class="w-9 bg-transparent border-transparent hover:bg-surface-container-high/50 rounded-full border text-on-surface pl-10 pr-4 py-1.5 font-body-md text-body-md outline-none placeholder-transparent" placeholder="">
-  </div>
-  <button id="btn-upload-excel" class="flex items-center gap-2 bg-primary text-on-primary px-4 py-2 rounded-lg hover:bg-primary/90 transition-colors font-label-md shadow-sm whitespace-nowrap" title="Upload Data Excel">
-    <span class="material-symbols-outlined text-[20px]">upload_file</span>
-    <span>Upload Excel</span>
-  </button>
-  <input type="file" id="excel-upload" accept=".xlsx, .xls" class="hidden">
-</div>
-</div>
-
-<!-- Mobile Header (Visible only on mobile) -->
-<div class="md:hidden mb-6">
-<h1 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-4">Data Sampling</h1>
-</div>
-<!-- Data Table Card -->
-<div class="glass-panel rounded-2xl p-2 sm:p-4 lg:px-6 lg:py-4 border border-white/10 relative overflow-hidden flex flex-col flex-1 min-h-0" id="view-sampling-wrapper">
-    <!-- Card Toolbar -->
-    <div class="pb-4 mb-4 border-b border-surface-variant flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div class="flex items-center gap-4">
-            <h2 class="text-white/80 font-bold" id="sampling-count">Memuat data...</h2>
-            <button id="btn-bulk-delete" onclick="window.bulkDeleteSampling()" class="hidden bg-red-500/20 text-red-400 hover:bg-red-500/30 px-3 py-1.5 rounded-lg text-[13px] font-bold transition-colors flex items-center gap-2">
-                <span class="material-symbols-outlined text-[16px]">delete</span> Hapus Terpilih (<span id="bulk-delete-count">0</span>)
-            </button>
-        </div>
-    </div>
-    <!-- Responsive Table Wrapper -->
-    <div class="overflow-auto w-full flex-1 min-h-0 pb-4 custom-scrollbar">
-        <table class="w-full text-left border-collapse min-w-max">
-            <thead class="sticky top-0 z-20 bg-surface-container-lowest">
-                <tr class="border-b border-surface-variant text-on-surface-variant">
-                    <th class="py-3 px-4 w-10 text-center">
-                        <input type="checkbox" id="checkbox-all-sampling" onchange="window.toggleAllSampling(this)" class="w-4 h-4 rounded border-surface-variant bg-[#10131B] checked:bg-[#aac7ff] cursor-pointer">
-                    </th>
-                    <th class="py-3 px-4 font-label-sm uppercase tracking-wider font-semibold text-center whitespace-nowrap">No</th>
-                    <th class="py-3 px-4 font-label-sm uppercase tracking-wider font-semibold text-center whitespace-nowrap">Info Kapal & Supplier</th>
-                    <th class="py-3 px-4 font-label-sm uppercase tracking-wider font-semibold text-center whitespace-nowrap">Nama Barang & Spesifikasi</th>
-                    <th class="py-3 px-4 font-label-sm uppercase tracking-wider font-semibold text-center whitespace-nowrap">Qty & Proporsi</th>
-                    <th class="py-3 px-4 font-label-sm uppercase tracking-wider font-semibold text-center whitespace-nowrap">Kemasan</th>
-                    <th class="py-3 px-4 font-label-sm uppercase tracking-wider font-semibold text-center whitespace-nowrap">Hasil Sampling</th>
-                    <th class="py-3 px-4 font-label-sm uppercase tracking-wider font-semibold text-center whitespace-nowrap">Foto</th>
-                    <th class="py-3 px-4 font-label-sm uppercase tracking-wider font-semibold text-center whitespace-nowrap">Tanggal Sampling</th>
-                    <th class="py-3 px-4 font-label-sm uppercase tracking-wider font-semibold text-center whitespace-nowrap">Aksi</th>
-                </tr>
-            </thead>
-            <tbody id="sampling-table-body" class="font-body-md text-[13px] text-on-surface divide-y divide-surface-variant">
-                <tr>
-                    <td colspan="10" class="py-8 text-center text-on-surface-variant">
-                        <span class="material-symbols-outlined animate-spin text-[24px] mb-2">progress_activity</span>
-                        <p>Memuat data...</p>
-                    </td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
-</div>
-
-</main>
-</div>
-
-<!-- Modal Edit Sampling -->
-<div id="modal-edit-sampling" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-surface-container rounded-2xl w-full max-w-md overflow-hidden shadow-2xl border border-white/10 flex flex-col">
-        <div class="px-6 py-4 border-b border-white/5 flex justify-between items-center bg-surface-container-lowest">
-            <h3 class="text-[18px] font-bold text-white">Edit Hasil Sampling</h3>
-            <button onclick="closeEditSamplingModal()" class="text-white/50 hover:text-white transition-colors">
-                <span class="material-symbols-outlined">close</span>
-            </button>
-        </div>
-        <div class="p-6">
-            <label class="block text-white/70 text-[13px] mb-2 font-medium">Jumlah Rusak</label>
-            <input type="number" id="edit-sampling-rusak" class="w-full bg-[#10131B] border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#aac7ff] transition-colors" placeholder="Masukkan jumlah rusak (0 jika aman)">
-            <p class="text-white/50 text-[12px] mt-2">Ubah angka ini untuk memperbaiki hasil pencatatan sampling yang salah.</p>
-        </div>
-        <div class="p-4 border-t border-white/5 flex justify-end gap-3 bg-surface-container-lowest">
-            <button onclick="closeEditSamplingModal()" class="px-5 py-2 rounded-xl font-bold text-white/70 hover:bg-white/5 transition-colors">Batal</button>
-            <button id="btn-save-edit-sampling" class="px-5 py-2 rounded-xl font-bold bg-[#aac7ff] text-[#003064] hover:bg-[#84a9ff] transition-colors flex items-center gap-2">
-                Simpan
-            </button>
-        </div>
-    </div>
-</div>
-
-
-<style>
-        /* iOS Safe Area padding for bottom nav */
-        .pb-safe {
-            padding-bottom: env(safe-area-inset-bottom, 8px);
-        }
-        
-        /* Custom springy transition for collapsible search */
-        #appbar-search-input {
-            transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
-        }
-        
-        /* Custom scrollbar for table to match airy aesthetic */
-        ::-webkit-scrollbar {
-            height: 6px;
-            width: 6px;
-        }
-        ::-webkit-scrollbar-track {
-            background: transparent;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #dad9df; /* surface-dim */
-            border-radius: 10px;
-        }
-        ::-webkit-scrollbar-thumb:hover {
-            background: #c1c6d7; /* outline-variant */
-        }
-    </style>
-
-
-
+<title>Daftar Sampel | Gudang 6</title>
+<link rel="icon" href="/images/favicon.svg" type="image/svg+xml"/>
+<link rel="manifest" href="/manifest.json?v=3"/>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3"/>
+<meta name="theme-color" content="#1ABB9C"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Gudang 6"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="/assets/main-v4-DB_ReeJG.css"/>
+<link rel="stylesheet" href="/assets/gentelella-gudang6.css"/>
 <script type="module">
   import { requireAuth } from './src/auth.js';
   requireAuth('admin');
 </script>
+</head>
+<body data-shell="admin" data-page="sampling" data-breadcrumb="Home > Daftar Sampel">
+<a class="skip-link" href="#main-content">Lewati ke konten utama</a>
+
+<main id="main-content" tabindex="-1" class="main">
+  <div class="page-wrapper">
+    <div class="page-header">
+      <div class="page-header-row" style="gap:12px;flex-wrap:wrap">
+        <div>
+          <div class="page-pretitle">Sampling &amp; QC Material</div>
+          <h1 class="page-title">Daftar Sampel Material</h1>
+        </div>
+        <div class="page-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <div class="expandable-search" title="Cari material, kapal, atau supplier">
+            <span class="search-icon">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="5"/><path d="M11 11l3.5 3.5"/></svg>
+            </span>
+            <input type="text" id="sampling-search-input" placeholder="Cari material, kontainer, supplier..." aria-label="Cari sampel"/>
+          </div>
+          <button type="button" id="btn-bulk-delete" onclick="window.bulkDeleteSampling()" class="btn btn-danger btn-sm hidden">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6m5 0V4a1 1 0 011-1h2a1 1 0 011 1v2"/></svg>
+            Hapus Terpilih (<span id="bulk-delete-count">0</span>)
+          </button>
+          <button type="button" id="btn-refresh-sampling" class="btn btn-outline btn-sm">Refresh</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 Stat Cards -->
+    <div class="row col-3" style="margin-bottom:16px">
+      <div class="card">
+        <div class="stat">
+          <div class="stat-icon teal">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+          </div>
+          <div class="stat-content">
+            <div class="stat-label">Total Daftar Sampel</div>
+            <div class="stat-value-row"><span class="stat-value" id="stat-sampling-total">0</span></div>
+            <div class="stat-subtext" id="sampling-count">Memuat data...</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="stat">
+          <div class="stat-icon green">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="M8 12l2.5 2.5L16 9"/></svg>
+          </div>
+          <div class="stat-content">
+            <div class="stat-label">Sudah Selesai Sampling</div>
+            <div class="stat-value-row"><span class="stat-value" id="stat-sampling-done" style="color:var(--green)">0</span></div>
+            <div class="stat-subtext">Hasil input QC tercatat</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="stat">
+          <div class="stat-icon yellow">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          </div>
+          <div class="stat-content">
+            <div class="stat-label">Menunggu Sampling</div>
+            <div class="stat-value-row"><span class="stat-value" id="stat-sampling-pending" style="color:var(--yellow)">0</span></div>
+            <div class="stat-subtext">Belum diinput oleh staf lapangan</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Table Card -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <div class="card-title">Daftar Material Perlu &amp; Hasil Sampling</div>
+          <div class="card-subtitle">Kelompok standar sampling dihitung otomatis per material &amp; kemasan</div>
+        </div>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive sticky-table-scroll">
+          <table class="table g6-sampling-table">
+            <thead>
+              <tr>
+                <th style="width:42px;text-align:center">
+                  <input type="checkbox" id="checkbox-all-sampling" onclick="window.toggleAllSampling(this)" aria-label="Pilih semua baris"/>
+                </th>
+                <th style="width:46px;text-align:center">No</th>
+                <th style="min-width:170px">Kapal / Kontainer &amp; Supplier</th>
+                <th style="min-width:210px">Nama Barang</th>
+                <th style="text-align:center;min-width:140px">Total &amp; Standar Sampling</th>
+                <th style="text-align:center">Kemasan</th>
+                <th style="text-align:center">Jumlah Rusak</th>
+                <th style="text-align:center">Foto Bukti</th>
+                <th style="text-align:center">Tanggal</th>
+                <th style="text-align:center;width:100px">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="sampling-table-body">
+              <tr>
+                <td colspan="10" style="padding:36px;text-align:center;color:var(--text-muted)">
+                  <span class="material-symbols-outlined animate-spin" style="font-size:28px;color:var(--primary);display:block;margin-bottom:8px">sync</span>
+                  Memuat daftar sampling...
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- Modal Edit Sampling -->
+<div id="modal-edit-sampling" class="g6-modal-overlay hidden">
+  <div class="g6-modal-backdrop" onclick="window.closeEditSamplingModal()"></div>
+  <div class="g6-modal-card" style="max-width:380px">
+    <div class="g6-modal-header">
+      <h3 class="g6-modal-title">Edit Hasil Sampling</h3>
+      <button type="button" onclick="window.closeEditSamplingModal()" class="modal-close" aria-label="Tutup">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3l8 8M11 3l-8 8"/></svg>
+      </button>
+    </div>
+    <div class="g6-modal-body">
+      <div class="form-group">
+        <label class="form-label" for="edit-sampling-rusak">Jumlah Barang Rusak / Tidak Sesuai</label>
+        <input type="number" id="edit-sampling-rusak" min="0" class="form-control" style="font-size:18px;font-weight:700;text-align:center"/>
+      </div>
+      <div class="g6-modal-footer">
+        <button type="button" onclick="window.closeEditSamplingModal()" class="btn btn-outline">Batal</button>
+        <button type="button" id="btn-save-edit-sampling" class="btn btn-primary">Simpan Perubahan</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script type="module" src="/src/sampling.js"></script>
-  <script type="module" src="/src/components/Navigation.js"></script>
-
-
-</body></html>
+</body>
+</html>

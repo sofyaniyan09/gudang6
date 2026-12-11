@@ -1,13 +1,10 @@
 import { supabase, supabaseUrl, supabaseAnonKey } from './supabaseClient.js';
-import { requireAuth, logout } from './auth.js';
+import { requireAuth } from './auth.js';
 import { createClient } from '@supabase/supabase-js';
+import { initGentelellaShell, showToast } from './components/GentelellaShell.js';
 import { escapeHtml } from './utils.js';
 
-const SUPABASE_URL = supabaseUrl;
-const SUPABASE_ANON_KEY = supabaseAnonKey;
-
-// Klien khusus untuk mendaftarkan user baru TANPA merusak sesi admin yang sedang login
-const adminAuthClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+const adminAuthClient = createClient(supabaseUrl, supabaseAnonKey, {
     auth: {
         autoRefreshToken: false,
         persistSession: false,
@@ -16,31 +13,39 @@ const adminAuthClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     }
 });
 
+let allUsersCache = [];
+let currentUserIdCache = null;
+
 async function initUserManagement() {
-    // 1. Verifikasi Login & Role Admin (memakai cache profil dari auth.js)
+    initGentelellaShell({
+        pageKey: 'user-management',
+        breadcrumb: ['Home', 'User Management']
+    });
+
     const currentUser = await requireAuth('admin');
     if (!currentUser) return;
 
-    // 2. Load Users from profiles
-    loadUsers();
+    await loadUsers();
 
-    // Prevent attaching duplicate listeners across SPA navigation
     const formAdd = document.getElementById('form-add-user');
     if (formAdd && formAdd.dataset.umBound === 'true') return;
     if (formAdd) formAdd.dataset.umBound = 'true';
 
-    // 3. Setup UI Events
-    document.getElementById('btn-logout')?.addEventListener('click', logout);
-    
-    // Setup Modal
+    document.getElementById('btn-refresh-users')?.addEventListener('click', async () => {
+        await loadUsers();
+        showToast('Daftar pengguna diperbarui', { variant: 'success' });
+    });
+
+    document.getElementById('users-search')?.addEventListener('input', renderFilteredUsers);
+    document.getElementById('filter-role')?.addEventListener('change', renderFilteredUsers);
+
     const modal = document.getElementById('modal-add-user');
     const modalContent = document.getElementById('modal-content');
     const btnAddUser = document.getElementById('btn-add-user');
     const btnCancelUser = document.getElementById('btn-cancel-user');
-    
+
     function openModal() {
         modal.classList.remove('hidden');
-        // Trigger reflow
         void modal.offsetWidth;
         modalContent.classList.remove('scale-95', 'opacity-0');
         modalContent.classList.add('scale-100', 'opacity-100');
@@ -53,24 +58,23 @@ async function initUserManagement() {
             modal.classList.add('hidden');
             document.getElementById('form-add-user').reset();
             document.getElementById('add-user-error').classList.add('hidden');
-        }, 200);
+        }, 180);
     }
 
     btnAddUser.addEventListener('click', openModal);
     btnCancelUser.addEventListener('click', closeModal);
     document.getElementById('modal-backdrop').addEventListener('click', closeModal);
 
-    // Setup Reset Password Modal
     const resetModal = document.getElementById('modal-reset-password');
     const resetModalContent = document.getElementById('modal-content-reset');
     const btnCancelReset = document.getElementById('btn-cancel-reset');
-    
-    window.openResetModal = function(uid, nama) {
+
+    window.openResetModal = function (uid, nama) {
         document.getElementById('input-reset-uid').value = uid;
         document.getElementById('reset-target-name').textContent = nama;
         document.getElementById('form-reset-password').reset();
         document.getElementById('reset-password-error').classList.add('hidden');
-        
+
         resetModal.classList.remove('hidden');
         void resetModal.offsetWidth;
         resetModalContent.classList.remove('scale-95', 'opacity-0');
@@ -82,22 +86,21 @@ async function initUserManagement() {
         resetModalContent.classList.add('scale-95', 'opacity-0');
         setTimeout(() => {
             resetModal.classList.add('hidden');
-        }, 200);
+        }, 180);
     }
 
     btnCancelReset.addEventListener('click', closeResetModal);
     document.getElementById('modal-backdrop-reset').addEventListener('click', closeResetModal);
 
-    window.deleteUser = async function(uid, nama) {
+    window.deleteUser = async function (uid, nama) {
         if (!confirm(`Apakah Anda yakin ingin menghapus akun ${nama}? (Tindakan ini tidak dapat dibatalkan)`)) {
             return;
         }
 
         try {
             const { error } = await supabase.rpc('admin_delete_user', { uid: uid });
-
             if (error) throw error;
-            alert(`Akun ${nama} berhasil dihapus.`);
+            showToast(`Akun ${nama} berhasil dihapus`, { variant: 'success' });
             loadUsers();
         } catch (error) {
             console.error('Error deleting user:', error);
@@ -105,20 +108,18 @@ async function initUserManagement() {
         }
     };
 
-    // Setup Change Role Modal
     const roleModal = document.getElementById('modal-change-role');
     const roleModalContent = document.getElementById('modal-content-role');
     const btnCancelRole = document.getElementById('btn-cancel-role');
 
-    window.changeRole = function(uid, nama, currentRole) {
+    window.changeRole = function (uid, nama, currentRole) {
         const newRole = currentRole === 'admin' ? 'staf' : 'admin';
         document.getElementById('input-role-uid').value = uid;
         document.getElementById('input-role-new').value = newRole;
         document.getElementById('role-target-name').textContent = nama;
         document.getElementById('role-target-new').textContent = newRole.toUpperCase();
-        
         document.getElementById('change-role-error').classList.add('hidden');
-        
+
         roleModal.classList.remove('hidden');
         void roleModal.offsetWidth;
         roleModalContent.classList.remove('scale-95', 'opacity-0');
@@ -130,7 +131,7 @@ async function initUserManagement() {
         roleModalContent.classList.add('scale-95', 'opacity-0');
         setTimeout(() => {
             roleModal.classList.add('hidden');
-        }, 200);
+        }, 180);
     }
 
     btnCancelRole.addEventListener('click', closeRoleModal);
@@ -145,12 +146,13 @@ async function initUserManagement() {
 
         errorMsg.classList.add('hidden');
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="material-symbols-outlined animate-spin text-[20px]">sync</span> Memproses...';
+        submitBtn.textContent = 'Memproses...';
 
         try {
             const { error } = await supabase.rpc('admin_change_role', { uid: uid, new_role: newRole });
             if (error) throw error;
             closeRoleModal();
+            showToast('Role pengguna berhasil diperbarui', { variant: 'success' });
             loadUsers();
         } catch (error) {
             console.error('Error changing role:', error);
@@ -158,11 +160,10 @@ async function initUserManagement() {
             errorMsg.classList.remove('hidden');
         } finally {
             submitBtn.disabled = false;
-            submitBtn.innerHTML = 'Ubah Role';
+            submitBtn.textContent = 'Ubah Role';
         }
     });
 
-    // Form Submit (Reset Sandi)
     document.getElementById('form-reset-password').addEventListener('submit', async (e) => {
         e.preventDefault();
         const uid = document.getElementById('input-reset-uid').value;
@@ -172,10 +173,10 @@ async function initUserManagement() {
 
         errorMsg.classList.add('hidden');
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="material-symbols-outlined animate-spin text-[20px]">sync</span> Memproses...';
+        submitBtn.textContent = 'Memproses...';
 
         try {
-            const { data, error } = await supabase.rpc('admin_reset_password', {
+            const { error } = await supabase.rpc('admin_reset_password', {
                 uid: uid,
                 new_password: newPassword
             });
@@ -183,18 +184,17 @@ async function initUserManagement() {
             if (error) throw error;
 
             closeResetModal();
-            alert('Kata sandi berhasil direset!');
+            showToast('Kata sandi berhasil direset', { variant: 'success' });
         } catch (error) {
             console.error(error);
             errorMsg.textContent = error.message || 'Gagal mereset sandi.';
             errorMsg.classList.remove('hidden');
         } finally {
             submitBtn.disabled = false;
-            submitBtn.innerHTML = 'Ubah Sandi';
+            submitBtn.textContent = 'Ubah Sandi';
         }
     });
 
-    // Form Submit (Buat Akun Baru)
     document.getElementById('form-add-user').addEventListener('submit', async (e) => {
         e.preventDefault();
         const idNumber = document.getElementById('input-id-number').value.trim();
@@ -206,18 +206,17 @@ async function initUserManagement() {
 
         errorMsg.classList.add('hidden');
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="material-symbols-outlined animate-spin text-[20px]">sync</span> Memproses...';
+        submitBtn.textContent = 'Memproses...';
 
         if (idNumber.length < 7) {
-            errorMsg.textContent = "ID Staf minimal 7 karakter!";
+            errorMsg.textContent = 'ID Staf minimal 7 karakter!';
             errorMsg.classList.remove('hidden');
             submitBtn.disabled = false;
-            submitBtn.innerHTML = 'Simpan Akun';
+            submitBtn.textContent = 'Simpan Akun';
             return;
         }
 
         try {
-            // Cek apakah ID Number sudah dipakai di tabel profiles
             const { data: existingUser } = await supabase
                 .from('profiles')
                 .select('id_number')
@@ -225,21 +224,18 @@ async function initUserManagement() {
                 .single();
 
             if (existingUser) {
-                throw new Error("Nomor ID ini sudah digunakan oleh karyawan lain!");
+                throw new Error('Nomor ID ini sudah digunakan oleh karyawan lain!');
             }
 
-            // Gunakan Admin Client untuk sign up dengan Email Samaran
             const dummyEmail = `${idNumber}@gudang6.com`;
             const { data: authData, error: authError } = await adminAuthClient.auth.signUp({
                 email: dummyEmail,
-                password: password,
+                password: password
             });
 
             if (authError) throw authError;
 
-            // Jika berhasil signUp, tambahkan ke tabel profiles
             const userId = authData.user.id;
-            
             const { error: insertError } = await supabase
                 .from('profiles')
                 .upsert({
@@ -252,25 +248,102 @@ async function initUserManagement() {
             if (insertError) throw insertError;
 
             closeModal();
+            showToast(`Berhasil membuat akun ${nama} (ID: ${idNumber})`, { variant: 'success' });
             loadUsers();
-            alert(`Berhasil membuat akun untuk ${nama} (ID: ${idNumber}).`);
-
         } catch (error) {
             console.error(error);
             errorMsg.textContent = error.message || 'Gagal membuat akun.';
             errorMsg.classList.remove('hidden');
         } finally {
             submitBtn.disabled = false;
-            submitBtn.innerHTML = 'Simpan Akun';
+            submitBtn.textContent = 'Simpan Akun';
         }
+    });
+}
+
+function getInitials(name) {
+    const clean = String(name || 'U').trim();
+    const parts = clean.split(/\s+/);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return clean.slice(0, 2).toUpperCase();
+}
+
+function renderFilteredUsers() {
+    const tableBody = document.getElementById('user-table-body');
+    if (!tableBody) return;
+
+    const keyword = (document.getElementById('users-search')?.value || '').trim().toLowerCase();
+    const roleFilter = (document.getElementById('filter-role')?.value || '').trim().toLowerCase();
+
+    const filtered = allUsersCache.filter(user => {
+        const uRole = String(user.role || '').toLowerCase();
+        if (roleFilter === 'admin' && uRole !== 'admin' && uRole !== 'superadmin') return false;
+        if (roleFilter === 'staf' && uRole !== 'staf' && uRole !== 'staff') return false;
+        if (keyword) {
+            const hay = `${user.nama || ''} ${user.id_number || ''} ${uRole}`.toLowerCase();
+            if (!hay.includes(keyword)) return false;
+        }
+        return true;
+    });
+
+    if (filtered.length === 0) {
+        tableBody.innerHTML = `<tr><td colspan="5" style="padding:32px;text-align:center;color:var(--text-muted)">Tidak ada pengguna yang cocok dengan filter.</td></tr>`;
+        return;
+    }
+
+    const rowsHtml = filtered.map((user, idx) => {
+        const uRole = String(user.role || '').toLowerCase();
+        const isAdmin = uRole === 'admin' || uRole === 'superadmin';
+        const roleBadge = isAdmin
+            ? `<span class="badge-status badge-done">${uRole === 'superadmin' ? 'Super Admin' : 'Admin'}</span>`
+            : `<span class="badge-status badge-waiting">Staf</span>`;
+
+        const actionButtons = user.id !== currentUserIdCache
+            ? `
+                <button type="button" data-um-action="role" class="btn btn-outline btn-sm" style="color:var(--azure)">Ubah Role</button>
+                <button type="button" data-um-action="reset" class="btn btn-outline btn-sm" style="color:var(--yellow)">Reset Sandi</button>
+                <button type="button" data-um-action="delete" class="btn btn-outline btn-sm" style="color:var(--red);border-color:rgba(214,57,57,0.3)">Hapus</button>
+            `
+            : `<span class="badge badge-teal">Akun Anda (Terlindungi)</span>`;
+
+        const createdDate = user.created_at
+            ? new Date(user.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+            : '-';
+
+        return `
+        <tr data-filtered-idx="${idx}">
+            <td class="cell-mono" style="font-weight:600;color:var(--text-secondary)">ID: ${escapeHtml(user.id_number || '-')}</td>
+            <td>
+                <div style="display:flex;align-items:center;gap:10px">
+                    <div style="width:34px;height:34px;border-radius:50%;background:var(--primary-lt);color:var(--primary);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex-shrink:0">
+                        ${escapeHtml(getInitials(user.nama))}
+                    </div>
+                    <span style="font-weight:600;color:var(--text)">${escapeHtml(user.nama || 'Tanpa Nama')}</span>
+                </div>
+            </td>
+            <td>${roleBadge}</td>
+            <td style="font-size:12.5px;color:var(--text-muted)">${escapeHtml(createdDate)}</td>
+            <td style="text-align:right">
+                <div style="display:flex;align-items:center;justify-content:flex-end;gap:6px">${actionButtons}</div>
+            </td>
+        </tr>`;
+    });
+
+    tableBody.innerHTML = rowsHtml.join('');
+    tableBody.querySelectorAll('tr[data-filtered-idx]').forEach(tr => {
+        const user = filtered[Number(tr.dataset.filteredIdx)];
+        if (!user) return;
+        tr.querySelector('[data-um-action="role"]')?.addEventListener('click', () => window.changeRole(user.id, user.nama || 'Tanpa Nama', user.role));
+        tr.querySelector('[data-um-action="reset"]')?.addEventListener('click', () => window.openResetModal(user.id, user.nama || 'Tanpa Nama'));
+        tr.querySelector('[data-um-action="delete"]')?.addEventListener('click', () => window.deleteUser(user.id, user.nama || 'Tanpa Nama'));
     });
 }
 
 async function loadUsers() {
     const { data: { session } } = await supabase.auth.getSession();
-    const currentUserId = session?.user?.id;
+    currentUserIdCache = session?.user?.id || null;
     const tableBody = document.getElementById('user-table-body');
-    tableBody.innerHTML = `<tr><td colspan="5" class="py-12 text-center text-on-surface-variant"><span class="material-symbols-outlined animate-spin text-primary text-4xl block mb-2">sync</span> Memuat daftar pengguna...</td></tr>`;
+    tableBody.innerHTML = `<tr><td colspan="5" style="padding:36px;text-align:center;color:var(--text-muted)"><span class="material-symbols-outlined animate-spin" style="font-size:28px;color:var(--primary);display:block;margin-bottom:8px">sync</span> Memuat daftar pengguna...</td></tr>`;
 
     const { data, error } = await supabase
         .from('profiles')
@@ -279,68 +352,35 @@ async function loadUsers() {
 
     if (error) {
         console.error(error);
-        tableBody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-error">Gagal memuat data pengguna. Pastikan tabel 'profiles' sudah ada di Supabase.</td></tr>`;
+        tableBody.innerHTML = `<tr><td colspan="5" style="padding:28px;text-align:center;color:var(--red)">Gagal memuat data pengguna.</td></tr>`;
         return;
     }
 
-    if (!data || data.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-on-surface-variant">Belum ada akun terdaftar.</td></tr>`;
+    allUsersCache = data || [];
+
+    const totalAdmins = allUsersCache.filter(u => {
+        const r = String(u.role || '').toLowerCase();
+        return r === 'admin' || r === 'superadmin';
+    }).length;
+    const totalStaff = allUsersCache.length - totalAdmins;
+
+    const elTotal = document.getElementById('stat-total-users');
+    const elAdmins = document.getElementById('stat-total-admins');
+    const elStaff = document.getElementById('stat-total-staff');
+    if (elTotal) elTotal.textContent = allUsersCache.length;
+    if (elAdmins) elAdmins.textContent = totalAdmins;
+    if (elStaff) elStaff.textContent = totalStaff;
+
+    if (allUsersCache.length === 0) {
+        tableBody.innerHTML = `<tr><td colspan="5" style="padding:32px;text-align:center;color:var(--text-muted)">Belum ada akun terdaftar.</td></tr>`;
         return;
     }
 
-    tableBody.innerHTML = '';
-    const rowsHtml = data.map((user, idx) => {
-        const roleBadge = user.role === 'admin'
-            ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-container text-on-primary-container font-label-sm text-label-sm"><span class="material-symbols-outlined text-[14px]">shield</span> Admin</span>`
-            : `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm">Staff</span>`;
-
-        const actionButtons = user.id !== currentUserId
-            ? `
-                <button type="button" data-um-action="role" class="flex items-center gap-1.5 px-3 py-1.5 bg-blue-500/10 text-blue-500 hover:bg-blue-500/20 rounded-lg text-xs font-bold transition-colors">
-                    <span class="material-symbols-outlined text-[14px]">swap_vert</span> Ubah Role
-                </button>
-                <button type="button" data-um-action="reset" class="flex items-center gap-1.5 px-3 py-1.5 bg-error/10 text-error hover:bg-error/20 rounded-lg text-xs font-bold transition-colors">
-                    <span class="material-symbols-outlined text-[14px]">key</span> Reset
-                </button>
-                <button type="button" data-um-action="delete" class="flex items-center gap-1.5 px-3 py-1.5 bg-red-500/10 text-red-500 hover:bg-red-500/20 rounded-lg text-xs font-bold transition-colors">
-                    <span class="material-symbols-outlined text-[14px]">delete</span> Hapus
-                </button>
-            `
-            : `<span class="text-[10px] text-primary bg-primary/10 px-2 py-1 rounded-full font-bold">Akun Anda (Terlindungi)</span>`;
-
-        return `
-        <tr class="hover:bg-surface-container-low transition-colors group" data-user-idx="${idx}">
-            <td class="py-4 px-4 text-left whitespace-nowrap">
-                <span class="font-medium text-on-surface-variant text-sm">ID: ${escapeHtml(user.id_number || '-')}</span>
-            </td>
-            <td class="py-4 px-4 text-left">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-full bg-surface-variant flex items-center justify-center text-on-surface-variant shrink-0 relative user-avatar-list" data-uid="${escapeHtml(user.id)}">
-                        <span class="material-symbols-outlined text-[20px]">person</span>
-                    </div>
-                    <p class="font-bold text-on-surface">${escapeHtml(user.nama || 'Tanpa Nama')}</p>
-                </div>
-            </td>
-            <td class="py-4 px-4 text-left">${roleBadge}</td>
-            <td class="py-4 px-4 text-left">
-                <span class="text-[12px] text-on-surface-variant px-3 py-1 bg-surface-container rounded-lg font-bold">${user.created_at ? escapeHtml(new Date(user.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })) : '-'}</span>
-            </td>
-            <td class="py-4 px-4 text-right">
-                <div class="flex items-center justify-end gap-2">${actionButtons}</div>
-            </td>
-        </tr>`;
-    });
-
-    tableBody.innerHTML = rowsHtml.join('');
-    tableBody.querySelectorAll('tr[data-user-idx]').forEach(tr => {
-        const user = data[Number(tr.dataset.userIdx)];
-        if (!user) return;
-        tr.querySelector('[data-um-action="role"]')?.addEventListener('click', () => window.changeRole(user.id, user.nama || 'Tanpa Nama', user.role));
-        tr.querySelector('[data-um-action="reset"]')?.addEventListener('click', () => window.openResetModal(user.id, user.nama || 'Tanpa Nama'));
-        tr.querySelector('[data-um-action="delete"]')?.addEventListener('click', () => window.deleteUser(user.id, user.nama || 'Tanpa Nama'));
-    });
+    renderFilteredUsers();
 }
 
-if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', initUserManagement); } else { initUserManagement(); }
-
-document.addEventListener('app:pageLoaded', (e) => { if (window.location.pathname.endsWith('user_management.html')) initUserManagement(); });
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initUserManagement);
+} else {
+    initUserManagement();
+}

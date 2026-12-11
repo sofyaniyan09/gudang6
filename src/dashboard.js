@@ -1,19 +1,45 @@
 import { supabase } from './supabaseClient.js';
 import { requireAuth } from './auth.js';
-import { initAIAssistant } from './aiAssistant.js';
+import { initGentelellaShell, renderEChart, showToast } from './components/GentelellaShell.js';
 import { escapeHtml, parseLocalDate, fetchContainerSummaries } from './utils.js';
 
-let globalContainerMap = null;
-window.allData = window.allData || [];
+let globalContainerMap = {};
+let activeChartDays = 7;
 
 let realtimeChannel = null;
 let realtimeDebounceTimer = null;
 let isLoadingUpdates = false;
 
 async function initDashboard() {
+    initGentelellaShell({
+        pageKey: 'dashboard',
+        breadcrumb: ['Home', 'Dashboard']
+    });
+
     await requireAuth();
-    initAIAssistant();
-    loadOngoingUpdates();
+
+    const tabs = document.querySelectorAll('#activity-range-tabs .chart-tab');
+    tabs.forEach(tab => {
+        if (tab.dataset.bound) return;
+        tab.dataset.bound = 'true';
+        tab.addEventListener('click', () => {
+            tabs.forEach(t => t.classList.remove('active'));
+            tab.classList.add('active');
+            activeChartDays = parseInt(tab.dataset.days || '7', 10);
+            renderBarChart(globalContainerMap, activeChartDays);
+        });
+    });
+
+    const refreshBtn = document.getElementById('btn-refresh-dashboard');
+    if (refreshBtn && !refreshBtn.dataset.bound) {
+        refreshBtn.dataset.bound = 'true';
+        refreshBtn.addEventListener('click', async () => {
+            await loadOngoingUpdates();
+            showToast('Data dashboard diperbarui', { variant: 'success' });
+        });
+    }
+
+    await loadOngoingUpdates();
     setupRealtimeSubscription();
 }
 
@@ -58,7 +84,7 @@ async function loadOngoingUpdates() {
     try {
         summaries = await fetchContainerSummaries(supabase);
     } catch (err) {
-        listContainer.innerHTML = `<div class="p-4 text-center text-error">Gagal memuat data: ${escapeHtml(err && err.message ? err.message : String(err))}</div>`;
+        listContainer.innerHTML = `<div style="padding:24px;text-align:center;color:var(--red)">Gagal memuat data: ${escapeHtml(err?.message || String(err))}</div>`;
         isLoadingUpdates = false;
         return;
     } finally {
@@ -66,9 +92,10 @@ async function loadOngoingUpdates() {
     }
 
     if (!summaries || summaries.length === 0) {
-        listContainer.innerHTML = `<div class="p-8 text-center text-on-surface-variant">Belum ada data kapal.</div>`;
+        listContainer.innerHTML = `<div style="padding:32px;text-align:center;color:var(--text-muted)">Belum ada data kapal.</div>`;
+        globalContainerMap = {};
         updateStats([]);
-        renderBarChart({});
+        renderBarChart({}, activeChartDays);
         renderPieChart({});
         return;
     }
@@ -103,7 +130,7 @@ async function loadOngoingUpdates() {
     globalContainerMap = containerMap;
 
     updateStats(summaries);
-    renderBarChart(containerMap);
+    renderBarChart(containerMap, activeChartDays);
     renderPieChart(containerMap);
 
     const ongoingContainers = Object.values(containerMap)
@@ -111,15 +138,15 @@ async function loadOngoingUpdates() {
         .sort((a, b) => (b.inspectedItems / b.totalItems) - (a.inspectedItems / a.totalItems));
 
     if (ongoingContainers.length === 0) {
-        listContainer.innerHTML = `<div class="p-8 text-center text-on-surface-variant">Tidak ada kontainer yang sedang di-update.</div>`;
+        listContainer.innerHTML = `<div style="padding:32px;text-align:center;color:var(--text-muted)">Tidak ada kontainer yang sedang di-update saat ini.</div>`;
         return;
     }
 
     const htmlChunks = ongoingContainers.map(c => {
         const percentage = Math.round((c.inspectedItems / c.totalItems) * 100);
         const statusBadge = percentage === 100
-            ? `<span class="px-3 py-1 bg-green-500/10 text-green-500 font-label-sm text-label-sm rounded-full flex items-center gap-1.5 border border-green-500/20"><span class="w-1.5 h-1.5 bg-green-500 rounded-full shadow-[0_0_4px_#22c55e]"></span> Selesai</span>`
-            : `<span class="px-3 py-1 bg-orange-500/10 text-orange-500 font-label-sm text-label-sm rounded-full flex items-center gap-1.5 border border-orange-500/20"><span class="w-1.5 h-1.5 bg-orange-500 rounded-full shadow-[0_0_4px_#f97316]"></span> Updating</span>`;
+            ? `<span class="badge-status badge-done">● Selesai</span>`
+            : `<span class="badge-status badge-progress">● Updating (${percentage}%)</span>`;
 
         const timeStr = c.latestUpdate
             ? c.latestUpdate.toLocaleString('id-ID', {
@@ -128,38 +155,39 @@ async function loadOngoingUpdates() {
             })
             : '';
 
+        const cleanFile = (c.file || '').replace(/\.xlsx?$/i, '');
         const targetUrl = `kelola_kapal.html?file=${encodeURIComponent(c.file)}&container=${encodeURIComponent(c.kontainer)}`;
         return `
-            <div class="ongoing-container-row flex flex-col md:flex-row items-start md:items-center justify-between p-4 px-6 border-b border-white/5 hover:bg-surface-container-lowest/50 transition-colors cursor-pointer group gap-6" data-href="${escapeHtml(targetUrl)}">
-                <div class="flex items-center gap-4 shrink-0 w-full md:w-[280px]">
-                    <div class="w-10 h-10 rounded-full bg-surface-container-highest/50 text-on-surface flex items-center justify-center shrink-0">
-                        <span class="material-symbols-outlined text-[18px]">${percentage === 100 ? 'inventory_2' : 'package_2'}</span>
+            <div class="g6-ongoing-row" data-href="${escapeHtml(targetUrl)}">
+                <div style="display:flex;align-items:center;gap:12px;min-width:240px;flex:1">
+                    <div style="width:38px;height:38px;border-radius:8px;background:var(--primary-lt);color:var(--primary);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+                        <span class="material-symbols-outlined" style="font-size:20px">${percentage === 100 ? 'inventory_2' : 'package_2'}</span>
                     </div>
-                    <div class="min-w-0">
-                        <h4 class="text-sm font-semibold text-on-surface truncate">${escapeHtml(c.kontainer)}</h4>
-                        <p class="text-xs text-on-surface-variant truncate mt-0.5">${escapeHtml(c.file)}</p>
-                        ${timeStr ? `<p class="text-[10px] text-on-surface-variant flex items-center gap-1 mt-1"><span class="material-symbols-outlined text-[12px]">schedule</span>Terakhir update: ${escapeHtml(timeStr)}</p>` : ''}
-                    </div>
-                </div>
-                <div class="flex-1 w-full max-w-md mt-2 md:mt-0">
-                    <div class="flex justify-between mb-1.5 items-end">
-                        <span class="text-xs text-on-surface-variant">Progress (${c.inspectedItems}/${c.totalItems} barang)</span>
-                        <span class="text-xs font-bold text-on-surface">${percentage}%</span>
-                    </div>
-                    <div class="w-full bg-surface-container-highest/30 rounded-full h-1 overflow-hidden">
-                        <div class="${percentage === 100 ? 'bg-green-500' : 'bg-primary'} h-1 rounded-full transition-all duration-1000" style="width: ${percentage}%"></div>
+                    <div style="min-width:0">
+                        <div style="font-weight:600;color:var(--text);font-size:13.5px">${escapeHtml(c.kontainer)}</div>
+                        <div style="font-size:12px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px">${escapeHtml(cleanFile)}</div>
+                        ${timeStr ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px">Update: ${escapeHtml(timeStr)}</div>` : ''}
                     </div>
                 </div>
-                <div class="flex items-center gap-6 w-full md:w-auto justify-between md:justify-end mt-4 md:mt-0">
+                <div style="flex:1;min-width:180px;max-width:340px">
+                    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px">
+                        <span style="color:var(--text-muted)">Progress (${c.inspectedItems}/${c.totalItems} item)</span>
+                        <span style="font-weight:700;color:var(--text)">${percentage}%</span>
+                    </div>
+                    <div class="progress-thin">
+                        <div class="bar" style="width:${percentage}%;background:${percentage === 100 ? 'var(--green)' : 'var(--primary)'}"></div>
+                    </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:12px">
                     ${statusBadge}
-                    <button type="button" class="text-secondary text-sm hover:text-primary transition-colors">Details</button>
+                    <button type="button" class="btn btn-outline btn-sm">Detail</button>
                 </div>
             </div>
         `;
     });
 
     listContainer.innerHTML = htmlChunks.join('');
-    listContainer.querySelectorAll('.ongoing-container-row').forEach(el => {
+    listContainer.querySelectorAll('.g6-ongoing-row').forEach(el => {
         el.addEventListener('click', () => {
             const href = el.getAttribute('data-href');
             if (href) window.location.href = href;
@@ -167,91 +195,116 @@ async function loadOngoingUpdates() {
     });
 }
 
-function renderBarChart(containerMap) {
-    const chartContainer = document.getElementById('daily-completion-chart');
-    if (!chartContainer) return;
+function renderBarChart(containerMap, rangeDays = 7) {
+    const chartEl = document.getElementById('daily-completion-chart');
+    if (!chartEl) return;
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const buckets = [];
     const days = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
-    for (let i = 6; i >= 0; i--) {
+    const buckets = [];
+    for (let i = rangeDays - 1; i >= 0; i--) {
         const d = new Date(today);
         d.setDate(today.getDate() - i);
-        const label = i === 0 ? 'Hari ini' : days[d.getDay()];
-        buckets.push({ label, selesai: 0, startOffset: i, endOffset: i });
+        const label = rangeDays <= 7
+            ? (i === 0 ? 'Hari ini' : days[d.getDay()])
+            : d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+        buckets.push({ dateKey: d.getTime(), label, completed: 0, activity: 0 });
     }
 
-    const updatedContainers = Object.values(containerMap).filter(c => c.totalItems > 0 && c.latestUpdate);
+    const bucketMap = new Map(buckets.map(b => [b.dateKey, b]));
+    let totalCompleted = 0;
 
-    updatedContainers.forEach(c => {
+    Object.values(containerMap).forEach(c => {
+        if (c.inspectedItems > 0 && c.inspectedItems === c.totalItems) {
+            totalCompleted++;
+        }
+        if (!c.latestUpdate) return;
         const d = new Date(c.latestUpdate);
         d.setHours(0, 0, 0, 0);
-        const diffTime = today.getTime() - d.getTime();
-        let diffDays = Math.floor(diffTime / (1000 * 3600 * 24));
-        if (diffDays < 0) diffDays = 0;
-
-        const bucket = buckets.find(b => diffDays >= b.endOffset && diffDays <= b.startOffset);
-        if (bucket && c.inspectedItems > 0 && c.inspectedItems === c.totalItems) {
-            bucket.selesai++;
+        const bucket = bucketMap.get(d.getTime());
+        if (bucket) {
+            bucket.activity++;
+            if (c.inspectedItems > 0 && c.inspectedItems === c.totalItems) {
+                bucket.completed++;
+            }
         }
     });
 
-    const maxCount = Math.max(...buckets.map(b => b.selesai), 5);
-    const w = 400;
-    const h = 260;
-    const paddingX = 25;
-    const xStep = (w - paddingX * 2) / (buckets.length - 1);
+    const completedEl = document.getElementById('chart-completed-count');
+    if (completedEl) completedEl.textContent = totalCompleted.toLocaleString('id-ID');
 
-    const points = buckets.map((b, i) => {
-        const x = paddingX + i * xStep;
-        const y = h - (b.selesai / maxCount) * (h - 20);
-        return { x, y, label: b.label, val: b.selesai };
-    });
+    const totalContainers = Object.keys(containerMap).length;
+    const completedSubEl = document.getElementById('chart-completed-sub');
+    if (completedSubEl && totalContainers > 0) {
+        const pct = Math.round((totalCompleted / totalContainers) * 100);
+        completedSubEl.textContent = `↑ ${pct}% Selesai (${totalCompleted}/${totalContainers})`;
+    }
 
-    const pathD = 'M ' + points.map(p => `${p.x} ${p.y}`).join(' L ');
-    const areaPathD = pathD + ` L ${points[points.length - 1].x} ${h} L ${points[0].x} ${h} Z`;
-
-    const circles = points.map(p => `
-        <circle cx="${p.x}" cy="${p.y}" r="4" fill="#10131b" stroke="#10b981" stroke-width="2.5" class="cursor-pointer transition-all duration-300 hover:r-6 hover:fill-[#10b981]">
-            <title>${p.label}: ${p.val} Kontainer Diupdate</title>
-        </circle>
-    `).join('');
-
-    const valueLabelsSVG = points.map(p => `
-        <text x="${p.x}" y="${p.y - 14}" fill="#f3f4f6" font-size="18" font-weight="700" text-anchor="middle" class="font-sans drop-shadow-md tracking-wide">${p.val}</text>
-    `).join('');
-
-    const labelsSVG = points.map(p => `
-        <text x="${p.x}" y="${h + 22}" fill="#9ca3af" font-size="14" font-weight="500" text-anchor="middle" class="font-sans tracking-wide">${p.label}</text>
-    `).join('');
-
-    chartContainer.innerHTML = `
-    <div class="w-full relative bg-surface-container-lowest/20 rounded-2xl p-4 shadow-lg border border-white/5 flex flex-col justify-center min-h-[280px] h-full">
-        <div class="relative w-full mt-1 flex-grow flex items-center">
-            <svg viewBox="0 0 ${w} ${h + 25}" class="w-full h-full overflow-visible drop-shadow-md z-10 relative">
-                <defs>
-                    <linearGradient id="chart-gradient" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#10b981" stop-opacity="0.35" />
-                        <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
-                    </linearGradient>
-                </defs>
-                <path d="${areaPathD}" fill="url(#chart-gradient)" stroke="none" />
-                <path d="${pathD}" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linejoin="round" />
-                ${circles}
-                ${valueLabelsSVG}
-                ${labelsSVG}
-            </svg>
-        </div>
-        <div class="absolute -bottom-2 left-[15px] right-[15px] h-[3px] bg-[#10b981]/40 rounded-full shadow-[0_0_8px_rgba(16,185,129,0.2)] z-0"></div>
-    </div>
-    `;
-    chartContainer.className = 'w-full max-w-[450px] mx-auto mt-2';
+    renderEChart(chartEl, (echarts, tokens) => ({
+        textStyle: { fontFamily: "'Inter', sans-serif", fontSize: 11, color: tokens.textMuted },
+        grid: { left: 36, right: 16, top: 18, bottom: 28, containLabel: false },
+        tooltip: {
+            trigger: 'axis',
+            backgroundColor: tokens.bgSurface,
+            borderColor: tokens.borderLight,
+            borderWidth: 1,
+            padding: [8, 12],
+            textStyle: { color: tokens.text, fontSize: 12 },
+            axisPointer: { type: 'line', lineStyle: { color: tokens.borderLight } }
+        },
+        xAxis: {
+            type: 'category',
+            data: buckets.map(b => b.label),
+            boundaryGap: false,
+            axisLine: { lineStyle: { color: tokens.borderLight } },
+            axisTick: { show: false },
+            axisLabel: { color: tokens.textMuted, fontSize: 10.5 }
+        },
+        yAxis: {
+            type: 'value',
+            minInterval: 1,
+            splitLine: { lineStyle: { color: tokens.borderLight, type: [4, 3] } },
+            axisLabel: { color: tokens.textMuted, fontSize: 10.5 },
+            axisLine: { show: false },
+            axisTick: { show: false }
+        },
+        series: [
+            {
+                name: 'Kontainer Selesai',
+                type: 'line',
+                smooth: true,
+                symbol: 'circle',
+                symbolSize: 6,
+                showSymbol: rangeDays <= 14,
+                data: buckets.map(b => b.completed),
+                lineStyle: { color: tokens.primary, width: 2.2 },
+                itemStyle: { color: tokens.primary, borderColor: tokens.bgSurface, borderWidth: 2 },
+                areaStyle: {
+                    color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                        { offset: 0, color: tokens.primary + '38' },
+                        { offset: 1, color: tokens.primary + '00' }
+                    ])
+                }
+            },
+            {
+                name: 'Aktivitas Update',
+                type: 'line',
+                smooth: true,
+                showSymbol: false,
+                data: buckets.map(b => b.activity),
+                lineStyle: { color: tokens.azure, width: 1.5, type: 'dashed' },
+                itemStyle: { color: tokens.azure }
+            }
+        ]
+    }));
 }
 
 function renderPieChart(containerMap) {
     const wrapper = document.getElementById('pie-chart-wrapper');
+    const centerTotalEl = document.getElementById('donut-center-total');
+    const legendEl = document.getElementById('donut-legend-list');
     if (!wrapper) return;
 
     let selesai = 0;
@@ -266,101 +319,60 @@ function renderPieChart(containerMap) {
         else onProses++;
     });
 
+    if (centerTotalEl) centerTotalEl.textContent = total.toLocaleString('id-ID');
+
+    const segments = [
+        { label: 'Selesai', val: selesai, tokenKey: 'green' },
+        { label: 'On Proses', val: onProses, tokenKey: 'yellow' },
+        { label: 'Belum Diupdate', val: belumDiupdate, tokenKey: 'azure' }
+    ];
+
+    if (legendEl) {
+        legendEl.innerHTML = segments.map(seg => {
+            const pct = total > 0 ? Math.round((seg.val / total) * 100) : 0;
+            return `<div class="donut-legend-item">
+                <span class="dot" style="background:var(--${seg.tokenKey})"></span>
+                <span>${seg.label}</span>
+                <span class="pct">${seg.val} (${pct}%)</span>
+            </div>`;
+        }).join('');
+    }
+
     if (total === 0) {
-        wrapper.innerHTML = `<div class="text-xs text-on-surface-variant">Belum ada data kontainer.</div>`;
+        wrapper.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:12px;color:var(--text-muted)">Belum ada data kontainer</div>`;
         return;
     }
 
-    const data = [
-        { label: 'Selesai', val: selesai, color: '#22c55e' },
-        { label: 'On Proses', val: onProses, color: '#f97316' },
-        { label: 'Belum Diupdate', val: belumDiupdate, color: '#3e90ff' }
-    ];
-
-    let currentAngle = -Math.PI / 2;
-    data.forEach(d => {
-        d.startAngle = currentAngle;
-        const sliceAngle = (d.val / total) * (Math.PI * 2);
-        d.endAngle = currentAngle + sliceAngle;
-        d.midAngle = currentAngle + sliceAngle / 2;
-        currentAngle += sliceAngle;
-        d.pct = Math.round((d.val / total) * 100);
-    });
-
-    const cx = 170;
-    const cy = 105;
-    const R = 95;
-    const r = 55;
-
-    const getDonutPath = (startA, endA) => {
-        if (endA - startA >= Math.PI * 2 - 0.001) {
-            return `M ${cx} ${cy - R} A ${R} ${R} 0 1 1 ${cx} ${cy + R} A ${R} ${R} 0 1 1 ${cx} ${cy - R} Z
-                    M ${cx} ${cy - r} A ${r} ${r} 0 1 0 ${cx} ${cy + r} A ${r} ${r} 0 1 0 ${cx} ${cy - r} Z`;
-        }
-        const x1 = cx + R * Math.cos(startA);
-        const y1 = cy + R * Math.sin(startA);
-        const x2 = cx + R * Math.cos(endA);
-        const y2 = cy + R * Math.sin(endA);
-        const x3 = cx + r * Math.cos(endA);
-        const y3 = cy + r * Math.sin(endA);
-        const x4 = cx + r * Math.cos(startA);
-        const y4 = cy + r * Math.sin(startA);
-        const largeArc = endA - startA <= Math.PI ? '0' : '1';
-        return `M ${x1} ${y1} A ${R} ${R} 0 ${largeArc} 1 ${x2} ${y2} L ${x3} ${y3} A ${r} ${r} 0 ${largeArc} 0 ${x4} ${y4} Z`;
-    };
-
-    let svg = `
-    <style>
-        .donut-slice { transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), filter 0.3s ease; transform-origin: ${cx}px ${cy}px; cursor: pointer; }
-        .donut-slice:hover { transform: scale(1.05); filter: drop-shadow(0 12px 20px rgba(0,0,0,0.5)); z-index: 10; }
-    </style>
-    <svg viewBox="0 0 340 220" class="w-full" style="max-height: 250px; overflow:visible;">`;
-
-    svg += `<g id="donut-slices-group">`;
-    data.forEach(d => {
-        if (d.val === 0) return;
-        svg += `<path class="donut-slice" d="${getDonutPath(d.startAngle, d.endAngle)}" fill="${d.color}" />`;
-    });
-    svg += `</g><g pointer-events="none">`;
-
-    const textRadius = (R + r) / 2;
-    data.forEach(d => {
-        if (d.val === 0 || d.pct < 5) return;
-        const textX = cx + textRadius * Math.cos(d.midAngle);
-        const textY = cy + textRadius * Math.sin(d.midAngle);
-        svg += `<text x="${textX}" y="${textY + 5}" fill="#ffffff" font-size="18" font-weight="600" text-anchor="middle" class="font-sans drop-shadow-md">${d.val}</text>`;
-    });
-    svg += `</g>
-        <g pointer-events="none">
-            <text x="${cx}" y="${cy - 2}" fill="#ffffff" font-size="36" font-weight="bold" text-anchor="middle" class="font-sans drop-shadow-md">${total}</text>
-            <text x="${cx}" y="${cy + 20}" fill="#9ca3af" font-size="14" font-weight="700" text-anchor="middle" class="font-sans tracking-widest drop-shadow-md">OVERALL</text>
-        </g>
-    </svg>`;
-
-    let html = `<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%;">`;
-    html += svg;
-    html += `<div style="display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 16px; width: 100%;">`;
-    data.forEach(d => {
-        html += `
-            <div style="display: flex; align-items: center; justify-content: space-between; width: 160px; padding: 2px 0;">
-                <div style="display: flex; align-items: center; gap: 12px;">
-                    <span style="width: 14px; height: 14px; border-radius: 4px; background-color: ${d.color}; flex-shrink: 0;"></span>
-                    <span style="color: #c0c6d6; font-size: 15px; font-weight: 500; letter-spacing: 0.025em; font-family: sans-serif;">${d.label}</span>
-                </div>
-                <span style="color: #e0e2ed; font-size: 15px; font-weight: bold; font-family: sans-serif;">${d.val}</span>
-            </div>
-        `;
-    });
-    html += `</div></div>`;
-
-    wrapper.innerHTML = html;
-
-    const slicesGroup = wrapper.querySelector('#donut-slices-group');
-    wrapper.querySelectorAll('.donut-slice').forEach(slice => {
-        slice.addEventListener('mouseenter', function () {
-            slicesGroup?.appendChild(this);
-        });
-    });
+    renderEChart(wrapper, (echarts, tokens) => ({
+        textStyle: { fontFamily: "'Inter', sans-serif", color: tokens.textMuted },
+        tooltip: {
+            trigger: 'item',
+            backgroundColor: tokens.bgSurface,
+            borderColor: tokens.borderLight,
+            borderWidth: 1,
+            padding: [8, 10],
+            textStyle: { color: tokens.text, fontSize: 12 },
+            formatter: '{b}: {c} ({d}%)'
+        },
+        legend: { show: false },
+        series: [{
+            type: 'pie',
+            radius: ['62%', '88%'],
+            center: ['50%', '50%'],
+            avoidLabelOverlap: false,
+            label: { show: false },
+            labelLine: { show: false },
+            data: segments.map(s => ({
+                name: s.label,
+                value: s.val,
+                itemStyle: {
+                    color: tokens[s.tokenKey] || tokens.primary,
+                    borderColor: tokens.bgSurface,
+                    borderWidth: 2
+                }
+            }))
+        }]
+    }));
 }
 
 async function updateStats(summaries = []) {
@@ -369,17 +381,36 @@ async function updateStats(summaries = []) {
             .map(item => item.nama_file)
             .filter(name => name && name !== 'Tanpa File')
     );
+
     const totalShipsEl = document.getElementById('total-ships-count');
-    if (totalShipsEl) {
-        totalShipsEl.textContent = uniqueFiles.size;
-    }
+    if (totalShipsEl) totalShipsEl.textContent = uniqueFiles.size;
+
+    const totalContainersEl = document.getElementById('total-containers-count');
+    if (totalContainersEl) totalContainersEl.textContent = summaries.length;
+
+    let totalItems = 0;
+    let totalInspected = 0;
+    summaries.forEach(row => {
+        totalItems += Number(row.total_items) || 0;
+        totalInspected += Number(row.inspected_items) || 0;
+    });
+
+    const pct = totalItems > 0 ? Math.round((totalInspected / totalItems) * 100) : 0;
+    const pctEl = document.getElementById('inspection-progress-pct');
+    const ratioEl = document.getElementById('inspection-ratio-badge');
+    const subEl = document.getElementById('inspection-progress-sub');
+    const barEl = document.getElementById('inspection-progress-bar');
+
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (ratioEl) ratioEl.textContent = `${totalInspected.toLocaleString('id-ID')}/${totalItems.toLocaleString('id-ID')}`;
+    if (subEl) subEl.textContent = `${totalInspected.toLocaleString('id-ID')} dari ${totalItems.toLocaleString('id-ID')} material diperiksa`;
+    if (barEl) barEl.style.width = `${pct}%`;
 
     const activeUsersEl = document.getElementById('active-users-count');
     if (activeUsersEl) {
         const { count, error } = await supabase
             .from('profiles')
             .select('*', { count: 'exact', head: true });
-
         activeUsersEl.textContent = (!error && count !== null) ? count : '-';
     }
 }
@@ -389,11 +420,3 @@ if (document.readyState === 'loading') {
 } else {
     initDashboard();
 }
-
-document.addEventListener('app:pageLoaded', () => {
-    if (window.location.pathname.endsWith('dashboard.html') || window.location.pathname.endsWith('staff_dashboard.html') || window.location.pathname === '/') {
-        initDashboard();
-    } else {
-        teardownRealtimeSubscription();
-    }
-});

@@ -1,169 +1,104 @@
-<!DOCTYPE html><html lang="en" class="dark"><head>
-  <!-- Sidebar State Initialization -->
+<!DOCTYPE html>
+<html lang="id" data-sw="off">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
 <script>
   (function() {
-    if (localStorage.getItem('sidebar_collapsed') === 'true') {
-      document.documentElement.classList.add('sidebar-collapsed');
-    }
-    if (localStorage.getItem('theme') === 'light') {
-      document.documentElement.classList.remove('dark');
-    }
     if (window.innerWidth <= 768) {
       document.documentElement.style.display = 'none';
       window.location.replace('staff.html');
+      return;
     }
+    try {
+      var t = localStorage.getItem('theme');
+      var d = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', t || (d ? 'dark' : 'light'));
+    } catch (e) {}
+    try {
+      var r = localStorage.getItem('gentelella:sidebar-rail');
+      if (r === '1' && window.matchMedia('(min-width: 769px)').matches) {
+        document.documentElement.classList.add('sidebar-rail');
+        new MutationObserver(function(m, o) {
+          if (document.body) {
+            document.body.classList.add('sidebar-rail');
+            o.disconnect();
+          }
+        }).observe(document.documentElement, { childList: true });
+      }
+    } catch (e) {}
   })();
 </script>
-<meta charset="utf-8">
-<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport">
 <title>Inventaris Gudang 6 - Dashboard Staf</title>
-<link rel="manifest" href="/manifest.json?v=3" />
-<link rel="icon" type="image/png" href="/apple-touch-icon.png?v=3" />
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" />
-<meta name="theme-color" content="#10131b" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black" />
-<meta name="apple-mobile-web-app-title" content="Gudang 6" />
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
-
-
-
+<link rel="icon" href="/images/favicon.svg" type="image/svg+xml"/>
+<link rel="manifest" href="/manifest.json?v=3"/>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3"/>
+<meta name="theme-color" content="#1ABB9C"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="/assets/main-v4-DB_ReeJG.css"/>
+<link rel="stylesheet" href="/assets/gentelella-gudang6.css"/>
 <script type="module">
   import { requireAuth } from './src/auth.js';
   requireAuth('staff');
 </script>
-    <link rel="stylesheet" href="/assets/tailwind.css"/>
 </head>
-<body class="bg-background text-on-background flex flex-col md:flex-row min-h-screen">
+<body data-shell="admin" data-page="dashboard" data-breadcrumb="Home > Dashboard">
+<a class="skip-link" href="#main-content">Lewati ke konten utama</a>
 
-<!-- SideNavBar (Desktop) -->
+<main id="main-content" tabindex="-1" class="main">
+  <div class="page-wrapper">
+    <div class="page-header">
+      <div class="page-header-row">
+        <div>
+          <div class="page-pretitle">Operasional Staf</div>
+          <h1 class="page-title">Operations Overview</h1>
+        </div>
+        <div class="page-actions">
+          <input type="file" id="excel-upload" accept=".xlsx, .xls" class="hidden"/>
+          <button type="button" id="btn-upload-excel" class="btn btn-primary">Upload File Excel</button>
+        </div>
+      </div>
+    </div>
 
-<div id="main-content" class="flex-1 flex flex-col md:ml-64 relative min-w-0 content-wrapper h-screen">
-  <main class="flex-1 overflow-y-auto flex flex-col pb-20 md:pb-0 min-w-0">
-  <!-- Page Header Configuration for SPA -->
-  <div id="page-header-config" class="hidden">
-    <div class="page-title">Overview</div>
-    <div class="left-actions"></div>
-    <div class="right-actions"><!-- No specific right actions --></div>
+    <div class="row col-4" style="margin-bottom:16px">
+      <div class="card"><div class="stat"><div class="stat-icon teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 20a2.4 2.4 0 0 0 2 1 2.4 2.4 0 0 0 2-1 2.4 2.4 0 0 1 2-1 2.4 2.4 0 0 1 2 1 2.4 2.4 0 0 0 2 1 2.4 2.4 0 0 0 2-1"/><path d="M19 17 21 12H3l2 5"/><path d="M12 12V4l4 2-4 2"/></svg></div><div class="stat-content"><div class="stat-label">Total Kapal</div><div class="stat-value-row"><span class="stat-value" id="total-ships-count">-</span></div><div class="stat-subtext">Manifest kapal aktif</div></div></div></div>
+      <div class="card"><div class="stat"><div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16Z"/></svg></div><div class="stat-content"><div class="stat-label">Total Kontainer</div><div class="stat-value-row"><span class="stat-value" id="total-containers-count">-</span></div><div class="stat-subtext" id="total-containers-sub">Tersebar di seluruh kapal</div></div></div></div>
+      <div class="card"><div class="stat"><div class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg></div><div class="stat-content"><div class="stat-label">Progres Inspeksi</div><div class="stat-value-row"><span class="stat-value" id="inspection-progress-pct">0%</span><span class="stat-change up" id="inspection-ratio-badge">0/0</span></div><div class="stat-subtext" id="inspection-progress-sub">Material telah diperiksa</div></div></div><div style="padding:0 16px 12px"><div class="progress-thin"><div class="bar" id="inspection-progress-bar" style="width:0%;background:var(--green)"></div></div></div></div>
+      <div class="card"><div class="stat"><div class="stat-icon yellow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="8" r="4"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/></svg></div><div class="stat-content"><div class="stat-label">Pengguna Aktif</div><div class="stat-value-row"><span class="stat-value" id="active-users-count">-</span></div><div class="stat-subtext">Akun Gudang 6</div></div></div></div>
+    </div>
+
+    <div class="row col-8-4" style="margin-bottom:16px">
+      <div class="card">
+        <div class="chart-header">
+          <div class="chart-header-left">
+            <div class="card-title">Aktivitas Penyelesaian Kontainer</div>
+            <div class="chart-stat" style="margin-top:6px"><span id="chart-completed-count">0</span> Kontainer <span style="font-size:12.5px;font-weight:500;color:var(--green)" id="chart-completed-sub">Selesai 100%</span></div>
+          </div>
+          <div class="chart-tabs" id="activity-range-tabs">
+            <button type="button" class="chart-tab active" data-days="7">7 hari</button>
+            <button type="button" class="chart-tab" data-days="30">30 hari</button>
+            <button type="button" class="chart-tab" data-days="90">90 hari</button>
+          </div>
+        </div>
+        <div class="chart-area" style="height:290px"><div id="daily-completion-chart" style="width:100%;height:100%"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><div><div class="card-title">Status Update Kontainer</div><div class="card-subtitle">Distribusi keseluruhan</div></div></div>
+        <div class="card-body"><div class="donut-block" style="flex-direction:column;align-items:center"><div class="donut-svg" style="width:185px;height:185px"><div id="pie-chart-wrapper" style="width:100%;height:100%"></div><div class="donut-center-label"><div class="num" id="donut-center-total">0</div><div class="sub">OVERALL</div></div></div><div class="donut-legend" id="donut-legend-list" style="width:100%"></div></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><div><div class="card-title">Ongoing Container Updates</div></div></div>
+      <div class="card-body p-0" id="ongoing-updates-list"></div>
+    </div>
   </div>
-
-<div class="py-lg w-full max-w-[1280px] mx-auto">
-<!-- Header Section (Page specific) -->
-<div class="flex flex-col md:flex-row justify-between items-start md:items-end mb-xl gap-4 hidden md:flex">
-<div>
-<h1 class="font-display-lg text-display-lg text-on-surface">Overview</h1>
-<p class="font-body-md text-body-md text-on-surface-variant mt-2">Real-time maritime logistics tracking and user statistics.</p>
-</div>
-<div class="flex gap-sm">
-  <input type="file" id="excel-upload" accept=".xlsx, .xls" class="hidden">
-  <button id="btn-upload-excel" class="bg-primary text-on-primary font-label-md text-label-md px-4 py-2 rounded-lg shadow-sm hover:opacity-90 transition-opacity flex items-center gap-2">
-  <span class="material-symbols-outlined text-sm">upload</span> Upload File
-</button>
-
-
-</div>
-</div>
-<!-- Dashboard Content Grid (Bento Style) -->
-<div class="grid grid-cols-1 md:grid-cols-12 gap-6 w-full">
-<!-- Stat Card: Ships/Files -->
-<div class="glass-card rounded-xl p-lg flex flex-col justify-between md:col-span-4 lg:col-span-3">
-<div class="flex justify-between items-start mb-4">
-<div class="p-3 bg-blue-50 rounded-lg text-primary">
-<span class="material-symbols-outlined text-2xl icon-filled">directions_boat</span>
-</div>
-<span class="px-2 py-1 bg-green-50 text-green-700 font-label-sm text-label-sm rounded-full flex items-center gap-1">
-<span class="w-1.5 h-1.5 bg-green-500 rounded-full"></span> Active
-            </span>
-</div>
-<div>
-<p class="font-label-md text-label-md text-on-surface-variant mb-1 uppercase tracking-wider">Total Ships Monitored</p>
-<h3 class="font-display-lg text-display-lg text-on-surface"><span id="total-ships-count">14</span></h3>
-</div>
-<div class="mt-4 pt-4 border-t border-surface-variant/50 flex justify-between items-center text-on-surface-variant font-label-sm text-label-sm">
-<span class="">1 File = 1 Kapal</span>
-<a class="text-primary hover:underline flex items-center" href="kelola_kapal.html">View List <span class="material-symbols-outlined text-[14px]">chevron_right</span></a>
-</div>
-</div>
-<!-- Stat Card: Active Users -->
-<div class="glass-card rounded-xl p-lg flex flex-col justify-between md:col-span-4 lg:col-span-3">
-<div class="flex justify-between items-start mb-4">
-<div class="p-3 bg-purple-50 rounded-lg text-tertiary">
-<span class="material-symbols-outlined text-2xl icon-filled">group</span>
-</div>
-<span class="px-2 py-1 bg-blue-50 text-blue-700 font-label-sm text-label-sm rounded-full flex items-center gap-1">
-<span class="w-1.5 h-1.5 bg-blue-500 rounded-full"></span> Online
-            </span>
-</div>
-<div>
-<p class="font-label-md text-label-md text-on-surface-variant mb-1 uppercase tracking-wider">Active Users</p>
-<h3 class="font-display-lg text-display-lg text-on-surface"><span id="active-users-count">128</span></h3>
-</div>
-<div class="mt-4 pt-4 border-t border-surface-variant/50 flex justify-between items-center text-on-surface-variant font-label-sm text-label-sm">
-<span class="">+12 this week</span>
-<a class="text-primary hover:underline flex items-center" href="#">Manage <span class="material-symbols-outlined text-[14px]">chevron_right</span></a>
-</div>
-</div>
-<!-- Progress/Chart Card: Container Update Progress -->
-<div class="glass-card rounded-xl p-lg md:col-span-4 lg:col-span-6 flex flex-col lg:flex-row items-center gap-6 relative overflow-hidden">
-<!-- Subtle background decoration -->
-<div class="absolute -right-10 -bottom-10 w-40 h-40 bg-primary/5 rounded-full blur-2xl pointer-events-none"></div>
-<div class="w-full lg:w-1/2">
-<p class="font-label-md text-label-md text-on-surface-variant mb-1 uppercase tracking-wider">Ongoing Operation</p>
-<h3 class="font-headline-lg text-headline-lg text-on-surface mb-2">Container Data Update</h3>
-<p class="font-body-md text-body-md text-on-surface-variant mb-6">Tracking the synchronization of physical inventory across the active fleet.</p>
-<div class="flex items-center gap-4">
-<button class="bg-primary/10 text-primary font-label-md text-label-md px-4 py-2 rounded-lg hover:bg-primary/20 transition-colors">
-                View Details
-              </button>
-</div>
-</div>
-<div class="w-full lg:w-1/2 flex flex-col justify-end relative h-40">
-<div class="flex justify-between items-end h-full w-full gap-2 border-b border-surface-variant pb-1" id="daily-completion-chart">
-  <!-- Bars will be injected by JS -->
-  <div class="flex items-center justify-center h-full w-full text-on-surface-variant animate-pulse">
-    Menghitung data mingguan...
-  </div>
-</div>
-</div>
-</div>
-<!-- Recent Activity/Ships List (Span full width on mobile, 12 cols desktop) -->
-<div class="glass-card rounded-xl w-full md:col-span-12 overflow-hidden mt-2">
-<div class="p-lg border-b border-surface-variant/50 flex justify-between items-center bg-surface/50">
-<h3 class="font-headline-md text-headline-md text-on-surface flex items-center gap-2">
-<span class="material-symbols-outlined text-outline">sync</span> Ongoing Container Updates
-            </h3>
-<button class="text-primary font-label-md text-label-md hover:underline">See All</button>
-</div>
-<div class="flex flex-col" id="ongoing-updates-list">
-  <div class="p-8 text-center text-on-surface-variant flex flex-col items-center">
-    <span class="material-symbols-outlined text-4xl mb-2 animate-spin">sync</span>
-    Memuat data kontainer...
-  </div>
-</div>
-</div>
-</div>
-</div>
-</div>
 </main>
-</div>
 
-<!-- Decorative Floating Action Button (Mobile Contextual - Only if needed, suppressed per instructions for general dashboard, but keeping a subtle hint if required by future logic. Omitted here for cleaner dashboard canvas as per standard iOS style unless specific action is paramount). -->
-<!-- Removed FAB to maintain clean bento canvas -->
-
-<script type="module" src="/src/upload.js"></script>
 <script type="module" src="/src/dashboard.js"></script>
-<script type="module" src="/src/staffDashboard.js"></script>
-
-<script type="module">
-  import { logout } from './src/auth.js';
-  document.getElementById('btn-logout')?.addEventListener('click', () => {
-    logout();
-  });
-</script>
-
-
-
-  <script type="module" src="/src/components/Navigation.js"></script>
-</body></html>
+<script type="module" src="/src/upload.js"></script>
+</body>
+</html>

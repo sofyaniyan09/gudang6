@@ -1,21 +1,50 @@
 import { supabase } from './supabaseClient.js';
-import { escapeHtml, getSamplingStandard } from './utils.js';
+import { initGentelellaShell, showToast } from './components/GentelellaShell.js';
+import { escapeHtml, getSamplingStandard, debounce } from './utils.js';
 
 window.getSamplingStandard = getSamplingStandard;
 
 function initSamplingPage() {
+    initGentelellaShell({
+        pageKey: 'sampling',
+        breadcrumb: ['Home', 'Daftar Sampel']
+    });
+
+    const btnRefresh = document.getElementById('btn-refresh-sampling');
+    if (btnRefresh && !btnRefresh.dataset.bound) {
+        btnRefresh.dataset.bound = 'true';
+        btnRefresh.addEventListener('click', async () => {
+            await loadSamplingData();
+            showToast('Daftar sampel diperbarui', { variant: 'success' });
+        });
+    }
+
+    const searchInput = document.getElementById('sampling-search-input');
+    if (searchInput && !searchInput.dataset.bound) {
+        searchInput.dataset.bound = 'true';
+        const syncClass = () => searchInput.classList.toggle('has-value', searchInput.value.trim().length > 0);
+        syncClass();
+
+        const doFilter = debounce((kw) => {
+            const tbody = document.getElementById('sampling-table-body');
+            if (!tbody) return;
+            tbody.querySelectorAll('tr').forEach(tr => {
+                tr.style.display = tr.textContent.toLowerCase().includes(kw) ? '' : 'none';
+            });
+        }, 180);
+
+        searchInput.addEventListener('input', (e) => {
+            syncClass();
+            doFilter(e.target.value.toLowerCase());
+        });
+    }
+
     if (document.getElementById('sampling-table-body')) {
         loadSamplingData();
     }
 }
 
 document.addEventListener('DOMContentLoaded', initSamplingPage);
-document.addEventListener('app:pageLoaded', () => {
-    if (window.location.pathname.endsWith('sampling.html')) {
-        initSamplingPage();
-    }
-});
-
 window.renderSamplingDashboard = loadSamplingData;
 
 async function fetchSamplingRows() {
@@ -55,13 +84,27 @@ async function loadSamplingData() {
     try {
         const items = await fetchSamplingRows();
 
+        const statTotal = document.getElementById('stat-sampling-total');
+        const statDone = document.getElementById('stat-sampling-done');
+        const statPending = document.getElementById('stat-sampling-pending');
+
+        let doneCount = 0;
+        items.forEach(item => {
+            if ((item.keterangan || '').includes('HASIL SAMPLING:')) doneCount++;
+        });
+        const pendingCount = items.length - doneCount;
+
+        if (statTotal) statTotal.textContent = items.length;
+        if (statDone) statDone.textContent = doneCount;
+        if (statPending) statPending.textContent = pendingCount;
+
         if (items.length === 0) {
             window.currentItemsData = [];
             headerCount.textContent = '0 Barang Perlu Sampling';
             tbody.innerHTML = `<tr>
-                <td colspan="10" class="py-12 text-center text-on-surface-variant">
-                    <span class="material-symbols-outlined text-[48px] mb-2 opacity-50">science</span>
-                    <p>Tidak ada barang yang menunggu sampling.</p>
+                <td colspan="10" style="padding:40px;text-align:center;color:var(--text-muted)">
+                    <span class="material-symbols-outlined" style="font-size:40px;opacity:0.5;display:block;margin-bottom:8px">science</span>
+                    <div>Tidak ada barang yang menunggu sampling.</div>
                 </td>
             </tr>`;
             return;
@@ -124,7 +167,7 @@ async function loadSamplingData() {
             const combinedShipCont = shipNum ? `V${shipNum} (${cont})` : cont;
             const supplier = item.supplier || '-';
 
-            let rusakStr = '-';
+            let rusakStr = '<span class="badge-status badge-waiting">Menunggu</span>';
             let rawRusak = 0;
             let hasResult = false;
             let cleanKet = item.keterangan || '';
@@ -132,27 +175,26 @@ async function loadSamplingData() {
                 const m = cleanKet.match(/HASIL SAMPLING:\s*(\d+)/);
                 if (m) {
                     rawRusak = parseInt(m[1], 10);
-                    rusakStr = `<span class="text-red-400 font-bold">${rawRusak} Rusak</span>`;
+                    rusakStr = rawRusak > 0
+                        ? `<span class="badge-status badge-danger">${rawRusak} Rusak</span>`
+                        : `<span class="badge-status badge-done">0 Rusak (Sesuai)</span>`;
                     hasResult = true;
                 }
                 cleanKet = cleanKet.replace(/HASIL SAMPLING:\s*\d+/g, '').trim();
             }
 
             let tglStr = '-';
-            if (item.tanggal_inspeksi && rusakStr !== '-') {
+            if (item.tanggal_inspeksi && hasResult) {
                 const d = new Date(item.tanggal_inspeksi);
-                tglStr = escapeHtml(d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })) +
-                    '<br><span class="text-on-surface-variant text-[11px]">' +
-                    escapeHtml(d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })) + '</span>';
+                tglStr = `<div>${escapeHtml(d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }))}</div><div style="font-size:11px;color:var(--text-muted)">${escapeHtml(d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }))}</div>`;
             } else if (item.status_inspeksi === 'Perlu Sampling' && item.tanggal_inspeksi) {
                 const d = new Date(item.tanggal_inspeksi);
-                tglStr = '<span class="text-[11px] text-on-surface-variant">Diminta:<br>' +
-                    escapeHtml(d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })) + '</span>';
+                tglStr = `<div style="font-size:11px;color:var(--text-muted)">Diminta:<br>${escapeHtml(d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }))}</div>`;
             }
 
             const safeNama = escapeHtml(item.nama_material || 'Tanpa Nama');
             const safeKet = escapeHtml(cleanKet);
-            const fullNama = safeNama + (safeKet ? '<br><span class="text-on-surface-variant text-[11px]">' + safeKet + '</span>' : '');
+            const fullNama = `<div style="font-weight:600;color:var(--text)">${safeNama}</div>${safeKet ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:2px">${safeKet}</div>` : ''}`;
             const unitText = escapeHtml(item.satuan) || 'PCS';
             const kemasanText = escapeHtml(item.jumlah_kemasan) || '-';
             const kemasanUnit = escapeHtml(item.satuan_kemasan) || '';
@@ -167,54 +209,50 @@ async function loadSamplingData() {
                 try {
                     const photos = JSON.parse(item.foto_inspeksi);
                     if (Array.isArray(photos) && photos.length > 0) firstPhoto = photos[0];
-                } catch (e) {
+                } catch {
                     if (String(item.foto_inspeksi).includes('http')) firstPhoto = item.foto_inspeksi;
                 }
                 if (firstPhoto && /^https?:\/\//i.test(firstPhoto)) {
                     const safeUrl = escapeHtml(firstPhoto);
-                    photoStr = `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer"><img src="${safeUrl}" loading="lazy" decoding="async" class="w-12 h-12 object-cover rounded-md mx-auto border border-surface-variant cursor-pointer hover:scale-105 transition-transform" title="Klik untuk lihat foto"></a>`;
+                    photoStr = `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()"><img src="${safeUrl}" loading="lazy" decoding="async" class="g6-thumb-img" title="Klik untuk lihat foto" alt="Foto sampel"/></a>`;
                 }
             }
 
             const itemId = escapeHtml(item.id);
             return `
-            <tr class="hover:bg-surface-container transition-colors group border-b border-surface-variant cursor-pointer" onclick="window.toggleSamplingItem('${itemId}', event)">
-                <td class="py-3 px-4 text-center">
-                    <input type="checkbox" id="sampling-checkbox-${itemId}" value="${itemId}" class="sampling-row-checkbox w-4 h-4 rounded border-surface-variant bg-[#10131B] checked:bg-[#aac7ff] cursor-pointer" onclick="event.stopPropagation(); window.toggleSamplingItem('${itemId}', event)">
+            <tr class="clickable-row" onclick="window.toggleSamplingItem('${itemId}', event)">
+                <td style="text-align:center">
+                    <input type="checkbox" id="sampling-checkbox-${itemId}" value="${itemId}" class="sampling-row-checkbox" onclick="event.stopPropagation(); window.toggleSamplingItem('${itemId}', event)" aria-label="Pilih baris"/>
                 </td>
-                <td class="py-3 px-4 text-center text-on-surface-variant font-medium whitespace-nowrap">${index + 1}</td>
-                <td class="py-3 px-4">
-                    <div class="font-bold text-primary whitespace-nowrap mb-1">${escapeHtml(combinedShipCont)}</div>
-                    <div class="text-on-surface-variant text-[12px] truncate max-w-[250px]" title="${escapeHtml(supplier)}"><span class="material-symbols-outlined text-[14px] align-middle">storefront</span> ${escapeHtml(supplier)}</div>
+                <td style="text-align:center;color:var(--text-muted);font-weight:500">${index + 1}</td>
+                <td>
+                    <div class="cell-mono" style="font-weight:700;color:var(--primary);margin-bottom:2px">${escapeHtml(combinedShipCont)}</div>
+                    <div style="font-size:12px;color:var(--text-muted);max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(supplier)}">${escapeHtml(supplier)}</div>
                 </td>
-                <td class="py-3 px-4 font-medium whitespace-pre-wrap">${fullNama}</td>
+                <td style="white-space:normal">${fullNama}</td>
                 ${sampTotal ? `
-                <td class="py-3 px-4 text-center border-l border-surface-variant align-middle" rowspan="${qtyRowspans[index]}">
-                    <div class="flex flex-col items-center gap-1">
-                        <div class="font-medium whitespace-nowrap mb-1">${qtyTotals[index]} ${unitText}</div>
-                        <span class="text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-md inline-block w-fit">
-                            ${sampTotal.pct}%
-                        </span>
-                        <span class="text-on-surface-variant text-[11px]">${sampTotal.count} ${sampTotal.pct > 0 && unitText.toLowerCase() === 'pcs' ? 'PCS' : unitText}</span>
+                <td style="text-align:center;border-left:1px solid var(--border-color-light)" rowspan="${qtyRowspans[index]}">
+                    <div style="display:flex;flex-direction:column;align-items:center;gap:4px">
+                        <div style="font-weight:600;white-space:nowrap">${qtyTotals[index]} ${unitText}</div>
+                        <span class="badge badge-teal">${sampTotal.pct}%</span>
+                        <span style="font-size:11px;color:var(--text-muted)">${sampTotal.count} ${sampTotal.pct > 0 && unitText.toLowerCase() === 'pcs' ? 'PCS' : unitText}</span>
                     </div>
-                </td>
-                ` : ''}
+                </td>` : ''}
                 ${rowspans[index] > 0 ? `
-                <td class="py-3 px-4 text-center border-l border-surface-variant align-middle" rowspan="${rowspans[index]}">
-                    <div class="font-bold text-[#4ADE80] whitespace-nowrap">${kemasanText} ${kemasanUnit}</div>
-                </td>
-                ` : ''}
-                <td class="py-3 px-4 text-center text-on-surface-variant">${rusakStr}</td>
-                <td class="py-3 px-4 text-center">${photoStr}</td>
-                <td class="py-3 px-4 text-center text-on-surface-variant leading-tight">${tglStr}</td>
-                <td class="py-3 px-4 text-center">
+                <td style="text-align:center;border-left:1px solid var(--border-color-light)" rowspan="${rowspans[index]}">
+                    <span style="font-weight:700;color:var(--green);white-space:nowrap">${kemasanText} ${kemasanUnit}</span>
+                </td>` : ''}
+                <td style="text-align:center">${rusakStr}</td>
+                <td style="text-align:center">${photoStr}</td>
+                <td style="text-align:center">${tglStr}</td>
+                <td style="text-align:center">
                     ${hasResult ? `
-                    <div class="flex items-center justify-center gap-2">
-                        <button type="button" onclick="event.stopPropagation(); window.openEditSamplingModal('${itemId}', ${rawRusak})" class="text-[#aac7ff] hover:text-[#84a9ff] transition-colors p-1" title="Edit Sampling">
-                            <span class="material-symbols-outlined text-[18px]">edit</span>
+                    <div style="display:flex;align-items:center;justify-content:center;gap:4px">
+                        <button type="button" onclick="event.stopPropagation(); window.openEditSamplingModal('${itemId}', ${rawRusak})" class="btn btn-outline btn-sm" style="padding:4px 7px" title="Edit Sampling">
+                            <span class="material-symbols-outlined" style="font-size:16px">edit</span>
                         </button>
-                        <button type="button" onclick="event.stopPropagation(); window.deleteSamplingResult('${itemId}')" class="text-red-400 hover:text-red-500 transition-colors p-1" title="Hapus Hasil">
-                            <span class="material-symbols-outlined text-[18px]">delete</span>
+                        <button type="button" onclick="event.stopPropagation(); window.deleteSamplingResult('${itemId}')" class="btn btn-outline btn-sm" style="padding:4px 7px;color:var(--red);border-color:rgba(214,57,57,0.3)" title="Hapus Hasil">
+                            <span class="material-symbols-outlined" style="font-size:16px">delete</span>
                         </button>
                     </div>
                     ` : '-'}
@@ -226,7 +264,7 @@ async function loadSamplingData() {
         window.updateBulkSamplingUI();
     } catch (err) {
         console.error(err);
-        tbody.innerHTML = `<tr><td colspan="10" class="py-6 text-center text-red-400">Gagal memuat data: ${escapeHtml(err.message)}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="10" style="padding:28px;text-align:center;color:var(--red)">Gagal memuat data: ${escapeHtml(err.message)}</td></tr>`;
     }
 }
 
@@ -261,6 +299,7 @@ window.openEditSamplingModal = function (id, currentRusak) {
             if (error) throw error;
 
             window.closeEditSamplingModal();
+            showToast('Hasil sampling berhasil disimpan', { variant: 'success' });
             loadSamplingData();
         } catch (e) {
             console.error(e);
@@ -298,6 +337,7 @@ window.deleteSamplingResult = async function (id) {
 
         if (error) throw error;
 
+        showToast('Barang dikeluarkan dari daftar sampling', { variant: 'success' });
         loadSamplingData();
     } catch (e) {
         console.error(e);
@@ -358,11 +398,10 @@ window.bulkDeleteSampling = async function () {
 
     const btn = document.getElementById('btn-bulk-delete');
     const origHtml = btn.innerHTML;
-    btn.innerHTML = '<span class="material-symbols-outlined animate-spin text-[16px]">sync</span> Menghapus...';
+    btn.innerHTML = '<span class="material-symbols-outlined animate-spin" style="font-size:15px">sync</span> Menghapus...';
     btn.disabled = true;
 
     try {
-        // Group updates by resulting keterangan so identical payloads execute in a single .in() batch
         const groups = new Map();
         for (const id of window.bulkSamplingSelected) {
             const item = window.currentItemsData.find(r => String(r.id) === String(id));
@@ -393,6 +432,7 @@ window.bulkDeleteSampling = async function () {
         }
 
         window.bulkSamplingSelected.clear();
+        showToast('Item terpilih dikeluarkan dari sampling', { variant: 'success' });
         loadSamplingData();
     } catch (e) {
         console.error(e);
