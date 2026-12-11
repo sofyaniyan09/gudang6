@@ -66,41 +66,96 @@
             color: white !important;
         }
 
+        /* ── Floating iOS 26 Liquid Glass Bottom Nav ── */
+        .bottom-nav-dock {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 25;
+            padding: 8px 14px max(env(safe-area-inset-bottom, 0px), 10px);
+            background: linear-gradient(to top, rgba(16, 19, 27, 0.88) 0%, rgba(16, 19, 27, 0.42) 60%, transparent 100%);
+            pointer-events: none;
+        }
         .bottom-nav {
             position: relative;
-            background: #1C212D !important;
-            border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
-            border-radius: 20px 20px 0 0;
-            box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.32);
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 2px;
+            width: 100%;
+            padding: 5px;
+            border-radius: 9999px;
+            background: linear-gradient(180deg, rgba(44, 48, 58, 0.68) 0%, rgba(24, 27, 34, 0.72) 100%) !important;
+            backdrop-filter: blur(28px) saturate(200%);
+            -webkit-backdrop-filter: blur(28px) saturate(200%);
+            border: 1px solid rgba(255, 255, 255, 0.16) !important;
+            box-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.22),
+                inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+                0 12px 32px rgba(0, 0, 0, 0.5),
+                0 2px 8px rgba(0, 0, 0, 0.28);
+            overflow: hidden;
+        }
+        .liquid-glass-pill {
+            position: absolute;
+            top: 5px;
+            bottom: 5px;
+            left: 5px;
+            border-radius: 9999px;
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.08) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 2px 10px rgba(0, 0, 0, 0.25);
+            pointer-events: none;
+            transition: transform 0.36s cubic-bezier(0.32, 1.15, 0.48, 1), width 0.28s ease, opacity 0.2s ease;
+            z-index: 0;
         }
         .nav-item {
             position: relative;
+            z-index: 1;
+            flex: 1 1 0%;
+            min-width: 0;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
             gap: 2px;
-            min-width: 52px;
-            height: 48px;
-            padding: 4px 8px;
-            border-radius: 16px;
-            color: rgba(255, 255, 255, 0.55);
-            transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+            height: 50px;
+            padding: 4px 2px;
+            border-radius: 9999px;
+            color: rgba(255, 255, 255, 0.82);
+            background: transparent;
+            transition: color 0.2s ease, transform 0.16s ease;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .nav-item:active {
+            transform: scale(0.92);
         }
         .nav-item .nav-label {
             font-size: 10px;
-            font-weight: 600;
-            line-height: 1;
+            font-weight: 500;
+            line-height: 1.1;
             letter-spacing: 0.01em;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 100%;
         }
         .nav-item.active {
-            background-color: #BACDFF !important;
-            color: #003064 !important;
-            transform: translateY(-2px);
-            box-shadow: 0 4px 14px rgba(186, 205, 255, 0.24);
+            background: transparent !important;
+            color: #2997FF !important;
+            box-shadow: none;
+            transform: none;
+        }
+        .nav-item.active .nav-label {
+            font-weight: 600;
         }
         .nav-item.active .material-symbols-outlined {
-            font-variation-settings: 'FILL' 1;
+            font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+        }
+        #main-container .tab-content {
+            padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
         }
 
         ::-webkit-scrollbar { width: 4px; }
@@ -163,18 +218,29 @@
             box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06) !important;
             color: #0F172A !important;
         }
+        html.light-theme .bottom-nav-dock {
+            background: linear-gradient(to top, rgba(248, 250, 252, 0.92) 0%, rgba(248, 250, 252, 0.45) 60%, transparent 100%);
+        }
         html.light-theme .bottom-nav {
-            background: #FFFFFF !important;
-            border-top: 1px solid rgba(15, 23, 42, 0.1) !important;
-            box-shadow: 0 -4px 20px rgba(15, 23, 42, 0.08);
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(241, 245, 249, 0.74) 100%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.92) !important;
+            box-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 1),
+                inset 0 -1px 0 rgba(15, 23, 42, 0.06),
+                0 10px 28px rgba(15, 23, 42, 0.14);
+        }
+        html.light-theme .liquid-glass-pill {
+            background: rgba(255, 255, 255, 0.92);
+            border: 1px solid rgba(15, 23, 42, 0.06);
+            box-shadow: inset 0 1px 0 #ffffff, 0 2px 8px rgba(15, 23, 42, 0.08);
         }
         html.light-theme .nav-item {
-            color: #64748B;
+            color: rgba(15, 23, 42, 0.72);
         }
         html.light-theme .nav-item.active {
-            background-color: #DBEAFE !important;
-            color: #1D4ED8 !important;
-            box-shadow: 0 4px 12px rgba(29, 78, 216, 0.16);
+            background: transparent !important;
+            color: #007AFF !important;
+            box-shadow: none;
         }
 
         html.light-theme input,
@@ -400,33 +466,68 @@
         <div id="inspection-content" class="flex-1 min-h-0 overflow-y-auto p-4 pb-28"></div>
     </div>
 
-    <!-- Bottom Navigation Bar -->
-    <nav class="bottom-nav relative shrink-0 w-full flex items-center justify-around gap-1 px-2 pt-2 z-20" style="padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.65rem);">
-        <button type="button" class="nav-item active flex-1 max-w-[68px]" data-tab="tab-overview" data-title="CC Penerimaan Material">
-            <span class="material-symbols-outlined text-[22px]">home</span>
-            <span class="nav-label">Home</span>
-        </button>
-        <button type="button" class="nav-item flex-1 max-w-[68px]" data-tab="tab-armada" data-title="Daftar Armada">
-            <span class="material-symbols-outlined text-[22px]">directions_boat</span>
-            <span class="nav-label">Armada</span>
-        </button>
-        <button type="button" class="nav-item flex-1 max-w-[68px]" data-tab="tab-scanner" data-title="Cari Material" id="nav-btn-scanner">
-            <span class="material-symbols-outlined text-[22px]">qr_code_scanner</span>
-            <span class="nav-label">Cari</span>
-        </button>
-        <button type="button" class="nav-item flex-1 max-w-[68px]" data-tab="tab-sampling" data-title="Data Sampling" id="nav-btn-sampling">
-            <span class="material-symbols-outlined text-[22px]">science</span>
-            <span class="nav-label">Sampling</span>
-        </button>
-        <button type="button" class="nav-item flex-1 max-w-[68px] hidden" data-tab="tab-users" data-title="Manajemen Akun" id="nav-btn-users">
-            <span class="material-symbols-outlined text-[22px]">group</span>
-            <span class="nav-label">Akun</span>
-        </button>
-        <button type="button" class="nav-item flex-1 max-w-[68px]" data-tab="tab-profil" data-title="Profil">
-            <span class="material-symbols-outlined text-[22px]">person</span>
-            <span class="nav-label">Profil</span>
-        </button>
-    </nav>
+    <!-- Bottom Navigation Bar (iOS Liquid Glass Floating Pill) -->
+    <div class="bottom-nav-dock">
+        <nav class="bottom-nav" id="mobile-bottom-nav" aria-label="Navigasi Mobile">
+            <div class="liquid-glass-pill" id="liquid-glass-pill" aria-hidden="true"></div>
+            <button type="button" class="nav-item active" data-tab="tab-overview" data-title="CC Penerimaan Material">
+                <span class="material-symbols-outlined text-[21px]">home</span>
+                <span class="nav-label">Home</span>
+            </button>
+            <button type="button" class="nav-item" data-tab="tab-armada" data-title="Daftar Armada">
+                <span class="material-symbols-outlined text-[21px]">directions_boat</span>
+                <span class="nav-label">Armada</span>
+            </button>
+            <button type="button" class="nav-item" data-tab="tab-scanner" data-title="Cari Material" id="nav-btn-scanner">
+                <span class="material-symbols-outlined text-[21px]">qr_code_scanner</span>
+                <span class="nav-label">Cari</span>
+            </button>
+            <button type="button" class="nav-item" data-tab="tab-sampling" data-title="Data Sampling" id="nav-btn-sampling">
+                <span class="material-symbols-outlined text-[21px]">science</span>
+                <span class="nav-label">Sampling</span>
+            </button>
+            <button type="button" class="nav-item hidden" data-tab="tab-users" data-title="Manajemen Akun" id="nav-btn-users">
+                <span class="material-symbols-outlined text-[21px]">group</span>
+                <span class="nav-label">Akun</span>
+            </button>
+            <button type="button" class="nav-item" data-tab="tab-profil" data-title="Profil">
+                <span class="material-symbols-outlined text-[21px]">person</span>
+                <span class="nav-label">Profil</span>
+            </button>
+        </nav>
+    </div>
+
+    <script>
+        (function () {
+            var nav = document.getElementById('mobile-bottom-nav');
+            var pill = document.getElementById('liquid-glass-pill');
+            if (!nav || !pill) return;
+
+            function positionPill() {
+                var active = nav.querySelector('.nav-item.active');
+                if (!active || active.offsetWidth === 0) {
+                    pill.style.opacity = '0';
+                    return;
+                }
+                pill.style.opacity = '1';
+                pill.style.width = active.offsetWidth + 'px';
+                pill.style.transform = 'translateX(' + (active.offsetLeft - 5) + 'px)';
+            }
+
+            if ('MutationObserver' in window) {
+                new MutationObserver(function () {
+                    requestAnimationFrame(positionPill);
+                }).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+            }
+            window.addEventListener('resize', positionPill);
+            window.addEventListener('DOMContentLoaded', positionPill);
+            window.addEventListener('load', positionPill);
+            if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(positionPill);
+            }
+            requestAnimationFrame(positionPill);
+        })();
+    </script>
 
     <style>
         .nav-item.hidden { display: none !important; }
