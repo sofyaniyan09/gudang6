@@ -73,12 +73,44 @@ export function sanitizeDownloadFileName(rawName, fallback = 'Data') {
     return cleaned || fallback;
 }
 
+function emptyIfMissing(value) {
+    if (value === null || value === undefined) return '';
+    return String(value).trim() === '' ? '' : value;
+}
+
+export function sortItemsByContainer(items) {
+    return [...items].sort((a, b) => {
+        const ca = normalizeContainerName(a.nomor_kontainer);
+        const cb = normalizeContainerName(b.nomor_kontainer);
+        if (ca === cb) return 0;
+        if (ca === 'Tanpa Kontainer') return 1;
+        if (cb === 'Tanpa Kontainer') return -1;
+        return ca.localeCompare(cb, 'id', { numeric: true });
+    });
+}
+
+export function assignContainerRowNumbers(items) {
+    const ordered = sortItemsByContainer(items);
+    let prevContainerKey = null;
+    let itemNo = 0;
+    return ordered.map((row) => {
+        const containerKey = normalizeContainerName(row.nomor_kontainer);
+        if (containerKey !== prevContainerKey) {
+            prevContainerKey = containerKey;
+            itemNo = 1;
+        } else {
+            itemNo++;
+        }
+        return { row, rowNo: itemNo };
+    });
+}
+
 export function formatExportStatus(row) {
-    const raw = row.status_inspeksi ? row.status_inspeksi : (row.hasil_cek || '-');
-    const cekLower = String(raw).toLowerCase();
+    const raw = row.status_inspeksi ? row.status_inspeksi : (row.hasil_cek || '');
+    const cekLower = String(raw).trim().toLowerCase();
 
     if (cekLower.includes('menunggu inspeksi') || cekLower === '-' || cekLower === 'null' || cekLower === '') {
-        return { label: '-', category: 'menunggu' };
+        return { label: '', category: 'menunggu' };
     }
     if (cekLower.includes('tidak sesuai') || cekLower.includes('不合格')) {
         return { label: 'Tidak Sesuai\n不合格', category: 'tidak_sesuai' };
@@ -144,16 +176,7 @@ export async function fetchShipItems(supabase, namaFile, selectColumns = '*') {
         selectColumns
     );
 
-    items.sort((a, b) => {
-        const ca = normalizeContainerName(a.nomor_kontainer);
-        const cb = normalizeContainerName(b.nomor_kontainer);
-        if (ca === cb) return 0;
-        if (ca === 'Tanpa Kontainer') return 1;
-        if (cb === 'Tanpa Kontainer') return -1;
-        return ca.localeCompare(cb, 'id', { numeric: true });
-    });
-
-    return items;
+    return sortItemsByContainer(items);
 }
 
 async function fetchImageBuffersWithConcurrency(tasks, concurrency = 6) {
@@ -191,10 +214,12 @@ async function buildInspectionWorksheet(
 ) {
     const sheet = workbook.addWorksheet(sheetName);
 
+    const numberedItems = assignContainerRowNumbers(items);
+
     const MIN_PHOTO_COLUMNS = 7;
     let maxPhotos = 0;
     const parsedPhotosList = [];
-    for (const row of items) {
+    for (const { row } of numberedItems) {
         const urls = parsePhotoUrls(row.foto_inspeksi);
         parsedPhotosList.push(urls);
         if (urls.length > maxPhotos) maxPhotos = urls.length;
@@ -257,32 +282,32 @@ async function buildInspectionWorksheet(
     });
 
     const imageTasks = [];
-    for (let i = 0; i < items.length; i++) {
-        const row = items[i];
+    for (let i = 0; i < numberedItems.length; i++) {
+        const { row, rowNo } = numberedItems[i];
         const { label: hasilCek } = formatExportStatus(row);
 
-        let tglInspeksi = '-';
+        let tglInspeksi = '';
         if (row.tanggal_inspeksi) {
             const d = parseLocalDate(row.tanggal_inspeksi);
             if (d) tglInspeksi = d.toLocaleString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
         }
 
         const excelRow = sheet.addRow({
-            no: i + 1,
-            nomor_kontainer: row.nomor_kontainer || '-',
-            pt: row.pt || '-',
-            pelapor: row.pelapor || '-',
-            nomor_kontrak: row.nomor_kontrak || '-',
-            nomor_pembelian: row.nomor_pembelian || '-',
-            nama_material: row.nama_material || '-',
-            satuan: row.satuan || '-',
-            jumlah_data: row.jumlah_data || '-',
-            satuan_kemasan: row.satuan_kemasan || '-',
-            jumlah_kemasan: row.jumlah_kemasan || '-',
-            penanggung_jawab: row.penanggung_jawab || '-',
+            no: rowNo,
+            nomor_kontainer: emptyIfMissing(row.nomor_kontainer),
+            pt: emptyIfMissing(row.pt),
+            pelapor: emptyIfMissing(row.pelapor),
+            nomor_kontrak: emptyIfMissing(row.nomor_kontrak),
+            nomor_pembelian: emptyIfMissing(row.nomor_pembelian),
+            nama_material: emptyIfMissing(row.nama_material),
+            satuan: emptyIfMissing(row.satuan),
+            jumlah_data: emptyIfMissing(row.jumlah_data),
+            satuan_kemasan: emptyIfMissing(row.satuan_kemasan),
+            jumlah_kemasan: emptyIfMissing(row.jumlah_kemasan),
+            penanggung_jawab: emptyIfMissing(row.penanggung_jawab),
             tampilan_luar: hasilCek,
             tes_kualitas: hasilCek,
-            keterangan: row.keterangan || '-',
+            keterangan: emptyIfMissing(row.keterangan),
             tanggal_cek: tglInspeksi,
             hasil_cek: hasilCek
         });
@@ -413,7 +438,7 @@ function buildShipSummaryWorksheet(workbook, cleanFileName, items) {
         const pct = entry.total > 0 ? Math.round((entry.inspected / entry.total) * 100) : 0;
         const dateStr = entry.latestDate
             ? entry.latestDate.toLocaleString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-            : '-';
+            : '';
 
         const row = sheet.addRow({
             no: idx + 1,
@@ -446,7 +471,7 @@ function buildShipSummaryWorksheet(workbook, cleanFileName, items) {
         tidakPerlu: totals.tidakPerlu,
         menunggu: totals.menunggu,
         progress: `${totalPct}%`,
-        latestDate: '-'
+        latestDate: ''
     });
     totalRow.font = { bold: true };
     for (let c = 1; c <= 10; c++) {
