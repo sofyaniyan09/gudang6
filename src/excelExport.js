@@ -51,6 +51,10 @@ export function buildShipExportFileName(namaFile, date = new Date()) {
     return `${formatDotDate(date)}-${extractShipNumber(namaFile)}船照片登记表.xlsx`;
 }
 
+export function buildShipTitleText(namaFile) {
+    return `Catatan Penerimaan Kapal Indonesia 印尼${extractShipNumber(namaFile)}船验收记录`;
+}
+
 export function sanitizeDownloadFileName(rawName, fallback = 'Data') {
     const cleaned = String(rawName || '')
         .replace(/\.xlsx?$/i, '')
@@ -171,7 +175,13 @@ async function fetchImageBuffersWithConcurrency(tasks, concurrency = 6) {
     return results.filter(Boolean);
 }
 
-async function buildInspectionWorksheet(workbook, sheetName, titleText, items) {
+async function buildInspectionWorksheet(
+    workbook,
+    sheetName,
+    titleText,
+    items,
+    { titleFont = { bold: true, size: 14 }, titleRowHeight = 50 } = {}
+) {
     const sheet = workbook.addWorksheet(sheetName);
 
     let maxPhotos = 0;
@@ -216,9 +226,9 @@ async function buildInspectionWorksheet(workbook, sheetName, titleText, items) {
     sheet.mergeCells(1, 1, 1, 17 + maxPhotos);
     const titleCell = sheet.getCell('A1');
     titleCell.value = titleText;
-    titleCell.font = { bold: true, size: 14 };
+    titleCell.font = titleFont;
     titleCell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-    sheet.getRow(1).height = 50;
+    sheet.getRow(1).height = titleRowHeight;
 
     sheet.getRow(2).font = { bold: true };
     sheet.getRow(2).alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
@@ -450,10 +460,12 @@ export async function exportShipWorkbook(namaFile, shipData) {
     const cleanFileName = String(namaFile || 'Kapal')
         .replace(/\.xlsx?$/i, '')
         .replace(/船编辑清单/gi, '船照片登记表');
-    const containerCount = new Set(shipData.map(row => normalizeContainerName(row.nomor_kontainer))).size;
-    const titleText = `${cleanFileName}\nSemua Kontainer (${containerCount} Kontainer - ${shipData.length} Item)`;
+    const titleText = buildShipTitleText(namaFile);
 
-    await buildInspectionWorksheet(workbook, 'Data Kapal', titleText, shipData);
+    await buildInspectionWorksheet(workbook, 'Data Kapal', titleText, shipData, {
+        titleFont: { name: 'Times New Roman', size: 16, bold: false },
+        titleRowHeight: 40
+    });
     buildShipSummaryWorksheet(workbook, cleanFileName, shipData);
 
     const buffer = await workbook.xlsx.writeBuffer();
