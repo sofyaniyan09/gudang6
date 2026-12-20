@@ -29,22 +29,29 @@ export function extractShipNumber(namaFile) {
     if (!base) return 'Kapal';
 
     // Strip leading date prefix (e.g. "2026.12.18-", "2026-12-18_", "20261218-")
-    const withoutDate = base.replace(/^\d{4}[.\-_\/]?\d{2}[.\-_\/]?\d{2}[.\-_\/\s]*/, '');
+    const withoutDate = base.replace(/^\d{4}[.\-_\/]?\d{2}[.\-_\/]?\d{2}[.\-_\/\s]*/, '').trim();
 
-    // Prefer leading 3 digits (e.g. "221船编辑清单")
-    const leading3 = withoutDate.match(/^(\d{3})(?!\d)/);
-    if (leading3) return leading3[1];
+    // When filename contains "船" (e.g. "217船编辑清单", "3M31船编辑清单", "2026.11.18-218船照片登记表"),
+    // use the full ship code immediately before "船" (preserving letters+digits like 3M31, 3m30, S70).
+    if (withoutDate.includes('船')) {
+        const beforeChuan = withoutDate
+            .split('船')[0]
+            .replace(/^印尼/, '')
+            .replace(/^[.\-_\/\s]+|[.\-_\/\s]+$/g, '');
+        if (beforeChuan) {
+            return sanitizeDownloadFileName(beforeChuan, 'Kapal');
+        }
+    }
 
-    // Otherwise first standalone 3-digit number (e.g. "V221", "Kapal 222")
-    const any3 = withoutDate.match(/(?:^|\D)(\d{3})(?:\D|$)/);
-    if (any3) return any3[1];
+    // Fallback when "船" is absent: first alphanumeric token containing a digit (e.g. "3M31", "S70", "218")
+    const leadingToken = withoutDate.match(/^([A-Za-z0-9]+)/);
+    if (leadingToken && /\d/.test(leadingToken[1])) return leadingToken[1];
 
-    // Fallback: first digit sequence (e.g. "85", "1205")
-    const anyDigits = withoutDate.match(/(\d+)/);
-    if (anyDigits) return anyDigits[1];
+    const anyCodeToken = withoutDate.match(/(?:^|[^A-Za-z0-9])([A-Za-z]*\d+[A-Za-z0-9]*)(?:$|[^A-Za-z0-9])/);
+    if (anyCodeToken) return anyCodeToken[1];
 
     // Final fallback: sanitized ship name
-    return sanitizeDownloadFileName(base, 'Kapal');
+    return sanitizeDownloadFileName(withoutDate || base, 'Kapal');
 }
 
 export function buildShipExportFileName(namaFile, date = new Date()) {
