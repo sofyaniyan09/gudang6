@@ -15,6 +15,12 @@ import {
     fetchShipsSummary,
     fetchContainersByShip
 } from './utils.js';
+import {
+    fetchContainerItems,
+    fetchShipItems,
+    exportShipWorkbook,
+    exportContainerWorkbook
+} from './excelExport.js';
 
 let currentUser = null;
 let currentProfile = null;
@@ -25,6 +31,86 @@ let overviewLoaded = false;
 let shipsLoaded = false;
 let scannerPhotoUrl = null;
 const panelTimers = {};
+let mobileToastTimer = null;
+
+function showMobileToast(message, { variant = 'default', duration = 2600 } = {}) {
+    let el = document.getElementById('mobile-toast-pill');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'mobile-toast-pill';
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-live', 'polite');
+        el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(88px + env(safe-area-inset-bottom, 0px));z-index:120;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:9999px;font-size:12.5px;font-weight:600;text-align:center;pointer-events:none;box-shadow:0 10px 28px rgba(0,0,0,0.35);transition:opacity 0.2s ease;opacity:0;';
+        document.body.appendChild(el);
+    }
+    if (variant === 'success') {
+        el.style.background = '#15803d';
+        el.style.color = '#ffffff';
+    } else if (variant === 'error') {
+        el.style.background = '#b91c1c';
+        el.style.color = '#ffffff';
+    } else {
+        el.style.background = '#1e293b';
+        el.style.color = '#f8fafc';
+        el.style.border = '1px solid rgba(255,255,255,0.14)';
+    }
+    el.textContent = message;
+    el.style.opacity = '1';
+    if (mobileToastTimer) clearTimeout(mobileToastTimer);
+    mobileToastTimer = setTimeout(() => {
+        el.style.opacity = '0';
+    }, duration);
+}
+
+async function downloadShipMobile(rawName, cleanName, btn) {
+    if (!isAdminUser() || !rawName || !btn) return;
+    const originalHtml = btn.innerHTML;
+    try {
+        btn.innerHTML = '<span class="material-symbols-outlined text-[#aac7ff] animate-spin">sync</span>';
+        btn.disabled = true;
+        showMobileToast(`Mengambil data "${cleanName}"...`, { duration: 4000 });
+
+        const shipData = await fetchShipItems(supabase, rawName, '*');
+        if (shipData.length === 0) {
+            showMobileToast('Tidak ada data untuk kapal ini.', { variant: 'error' });
+            return;
+        }
+        showMobileToast(`Memproses Excel (${shipData.length} item)...`, { duration: 6000 });
+        await exportShipWorkbook(rawName, shipData);
+        showMobileToast(`Excel "${cleanName}" berhasil diunduh`, { variant: 'success' });
+    } catch (err) {
+        console.error(err);
+        showMobileToast(`Gagal download: ${err?.message || String(err)}`, { variant: 'error', duration: 4000 });
+    } finally {
+        btn.innerHTML = originalHtml;
+        btn.disabled = false;
+    }
+}
+
+async function downloadContainerMobile(rawName, containerName, btn) {
+    if (!isAdminUser() || !rawName || !containerName || !btn) return;
+    const originalHtml = btn.innerHTML;
+    try {
+        btn.innerHTML = '<span class="material-symbols-outlined text-[#aac7ff] animate-spin" style="font-size:20px">sync</span>';
+        btn.disabled = true;
+        showMobileToast(`Mengambil data ${containerName}...`, { duration: 4000 });
+
+        const containerData = await fetchContainerItems(supabase, rawName, containerName, '*');
+        if (containerData.length === 0) {
+            showMobileToast('Tidak ada data di kontainer ini.', { variant: 'error' });
+            return;
+        }
+        showMobileToast(`Memproses Excel (${containerData.length} item)...`, { duration: 6000 });
+        await exportContainerWorkbook(rawName, containerName, containerData);
+        showMobileToast(`Excel ${containerName} berhasil diunduh`, { variant: 'success' });
+    } catch (err) {
+        console.error(err);
+        showMobileToast(`Gagal download: ${err?.message || String(err)}`, { variant: 'error', duration: 4000 });
+    } finally {
+        btn.innerHTML = originalHtml;
+        btn.disabled = false;
+    }
+}
 
 function isAdminUser(profile = currentProfile) {
     const r = String(profile?.role || '').toLowerCase();
@@ -169,7 +255,16 @@ function setupBackButtons() {
     });
     document.getElementById('btn-bulk-select')?.addEventListener('click', () => window.toggleSelectAll());
     document.getElementById('btn-back-inspection')?.addEventListener('click', () => closePanel('panel-inspection'));
-    
+
+    // Download Ship Excel Button (Admin Only)
+    const btnDownloadShip = document.getElementById('btn-download-ship');
+    if (btnDownloadShip) {
+        btnDownloadShip.addEventListener('click', async () => {
+            if (!isAdminUser() || !currentShipRaw) return;
+            await downloadShipMobile(currentShipRaw, currentShipClean || currentShipRaw, btnDownloadShip);
+        });
+    }
+
     // Delete Ship Button (Admin Only)
     const btnDeleteShip = document.getElementById('btn-delete-ship');
     if (btnDeleteShip) {
@@ -507,17 +602,25 @@ async function loadShips() {
             containersCount: Number(row.total_containers) || 0
         })).filter(s => s.clean);
 
+        const adminMode = isAdminUser();
         const cardsHtml = ships.map((s, idx) => {
             const pct = s.totalItems > 0 ? Math.round((s.inspectedItems / s.totalItems) * 100) : 0;
             const bc = pct === 100 ? '#4ade80' : pct > 0 ? '#fb923c' : 'rgba(255,255,255,0.2)';
-            return `<div class="glass-card ship-card p-4 cursor-pointer active:scale-[0.98] transition-transform" data-ship-idx="${idx}"><div class="flex items-center gap-4"><div class="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0" style="background:rgba(170,199,255,0.12)"><span class="material-symbols-outlined text-[#aac7ff] text-[28px]">directions_boat_filled</span></div><div class="flex-1 min-w-0"><p class="text-white font-extrabold text-[15px] truncate">${escapeHtml(s.clean)}</p><p class="text-white/50 text-[12px] mt-0.5">${s.containersCount} Kontainer</p><div class="flex items-center gap-2 mt-3"><div class="flex-1 bg-white/10 h-1 rounded-full overflow-hidden"><div class="h-full rounded-full" style="width:${pct}%;background:${bc}"></div></div><span class="text-white font-bold text-[12px]">${pct}%</span></div></div><span class="material-symbols-outlined text-[#aac7ff] text-[20px]">chevron_right</span></div></div>`;
+            const dlBtn = adminMode
+                ? `<button type="button" class="btn-dl-ship-mobile p-2 rounded-xl active:bg-white/10 transition-colors shrink-0" title="Download Excel Kapal" aria-label="Download Excel Kapal"><span class="material-symbols-outlined text-[#aac7ff] text-[22px]">download</span></button>`
+                : '';
+            return `<div class="glass-card ship-card p-4 cursor-pointer active:scale-[0.98] transition-transform" data-ship-idx="${idx}"><div class="flex items-center gap-3"><div class="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0" style="background:rgba(170,199,255,0.12)"><span class="material-symbols-outlined text-[#aac7ff] text-[26px]">directions_boat_filled</span></div><div class="flex-1 min-w-0"><p class="text-white font-extrabold text-[15px] truncate">${escapeHtml(s.clean)}</p><p class="text-white/50 text-[12px] mt-0.5">${s.containersCount} Kontainer · ${s.totalItems} Item</p><div class="flex items-center gap-2 mt-2.5"><div class="flex-1 bg-white/10 h-1 rounded-full overflow-hidden"><div class="h-full rounded-full" style="width:${pct}%;background:${bc}"></div></div><span class="text-white font-bold text-[12px]">${pct}%</span></div></div>${dlBtn}<span class="material-symbols-outlined text-[#aac7ff] text-[20px] shrink-0">chevron_right</span></div></div>`;
         }).join('');
 
         el.innerHTML = `<div class="flex flex-col gap-4 pb-6">${cardsHtml}</div>`;
         el.querySelectorAll('.ship-card[data-ship-idx]').forEach(card => {
-            card.addEventListener('click', () => {
-                const s = ships[Number(card.dataset.shipIdx)];
-                if (s) window.openShip(s.raw, s.clean);
+            const s = ships[Number(card.dataset.shipIdx)];
+            if (!s) return;
+            card.addEventListener('click', () => window.openShip(s.raw, s.clean));
+            const dlBtn = card.querySelector('.btn-dl-ship-mobile');
+            dlBtn?.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                await downloadShipMobile(s.raw, s.clean, dlBtn);
             });
         });
     } catch (err) {
@@ -742,6 +845,12 @@ window.openShip = async function(rawName, cleanName, jumpTo) {
     document.getElementById('panel-ship-title').textContent = cleanName;
     document.getElementById('app-bar-title').textContent = cleanName;
 
+    const btnDownload = document.getElementById('btn-download-ship');
+    if (btnDownload) {
+        if (isAdminUser()) btnDownload.classList.remove('hidden');
+        else btnDownload.classList.add('hidden');
+    }
+
     const btnDelete = document.getElementById('btn-delete-ship');
     if (btnDelete) {
         if (isAdminUser()) btnDelete.classList.remove('hidden');
@@ -770,6 +879,7 @@ window.openShip = async function(rawName, cleanName, jumpTo) {
             return b.latestDate - a.latestDate;
         });
 
+        const adminMode = isAdminUser();
         const htmlChunks = containers.map((c, idx) => {
             const pct = c.totalItems > 0 ? Math.round((c.completedItems / c.totalItems) * 100) : 0;
             const bc = pct === 100 ? '#4ade80' : pct > 0 ? '#33a9ff' : 'rgba(255,255,255,0.15)';
@@ -778,14 +888,21 @@ window.openShip = async function(rawName, cleanName, jumpTo) {
             const ds = c.latestDate > new Date(0)
                 ? c.latestDate.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' + c.latestDate.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
                 : 'Belum diupdate';
-            return `<div class="glass-card container-card p-4 flex items-center gap-4 cursor-pointer active:scale-[0.98] transition-transform" data-cont-idx="${idx}"><div class="w-12 h-12 rounded-xl flex items-center justify-center shrink-0" style="background:${bg}"><span class="material-symbols-outlined text-[24px]" style="color:${col}">inventory_2</span></div><div class="flex-1 min-w-0"><p class="text-white font-bold text-[15px] truncate">${escapeHtml(c.name)}</p><p class="text-white/40 text-[11px] mt-0.5">${c.totalItems} Item</p><p class="text-white/30 text-[10px] mt-0.5">Update: ${escapeHtml(ds)}</p><div class="flex items-center gap-2 mt-2"><div class="flex-1 bg-white/10 rounded-full overflow-hidden" style="height:6px"><div class="h-full rounded-full" style="width:${pct}%;background:${bc}"></div></div><span class="font-bold text-[11px]" style="color:${col}">${pct}%</span></div><p class="text-white/30 text-[10px] mt-1">${c.completedItems}/${c.totalItems} item diinspeksi</p></div><span class="material-symbols-outlined text-white/20 text-[18px]">chevron_right</span></div>`;
+            const dlContBtn = adminMode
+                ? `<button type="button" class="btn-dl-container-mobile p-2 rounded-xl active:bg-white/10 transition-colors shrink-0" title="Download Excel Kontainer" aria-label="Download Excel Kontainer"><span class="material-symbols-outlined text-[#aac7ff] text-[20px]">download</span></button>`
+                : '';
+            return `<div class="glass-card container-card p-4 flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-transform" data-cont-idx="${idx}"><div class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0" style="background:${bg}"><span class="material-symbols-outlined text-[22px]" style="color:${col}">inventory_2</span></div><div class="flex-1 min-w-0"><p class="text-white font-bold text-[15px] truncate">${escapeHtml(c.name)}</p><p class="text-white/40 text-[11px] mt-0.5">${c.totalItems} Item</p><p class="text-white/30 text-[10px] mt-0.5">Update: ${escapeHtml(ds)}</p><div class="flex items-center gap-2 mt-2"><div class="flex-1 bg-white/10 rounded-full overflow-hidden" style="height:6px"><div class="h-full rounded-full" style="width:${pct}%;background:${bc}"></div></div><span class="font-bold text-[11px]" style="color:${col}">${pct}%</span></div><p class="text-white/30 text-[10px] mt-1">${c.completedItems}/${c.totalItems} item diinspeksi</p></div>${dlContBtn}<span class="material-symbols-outlined text-white/20 text-[18px] shrink-0">chevron_right</span></div>`;
         });
 
         content.innerHTML = `<div class="flex flex-col gap-3">${htmlChunks.join('')}</div>`;
         content.querySelectorAll('.container-card[data-cont-idx]').forEach(card => {
-            card.addEventListener('click', () => {
-                const c = containers[Number(card.dataset.contIdx)];
-                if (c) window.openContainer(c.name);
+            const c = containers[Number(card.dataset.contIdx)];
+            if (!c) return;
+            card.addEventListener('click', () => window.openContainer(c.name));
+            const dlBtn = card.querySelector('.btn-dl-container-mobile');
+            dlBtn?.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                await downloadContainerMobile(rawName, c.name, dlBtn);
             });
         });
 
