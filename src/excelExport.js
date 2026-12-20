@@ -17,6 +17,40 @@ export function parsePhotoUrls(rawFoto) {
     return parsedUrls.filter(u => typeof u === 'string' && /^https?:\/\//i.test(u));
 }
 
+export function formatDotDate(date = new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}.${month}.${day}`;
+}
+
+export function extractShipNumber(namaFile) {
+    const base = String(namaFile || '').replace(/\.xlsx?$/i, '').trim();
+    if (!base) return 'Kapal';
+
+    // Strip leading date prefix (e.g. "2026.12.18-", "2026-12-18_", "20261218-")
+    const withoutDate = base.replace(/^\d{4}[.\-_\/]?\d{2}[.\-_\/]?\d{2}[.\-_\/\s]*/, '');
+
+    // Prefer leading 3 digits (e.g. "221船编辑清单")
+    const leading3 = withoutDate.match(/^(\d{3})(?!\d)/);
+    if (leading3) return leading3[1];
+
+    // Otherwise first standalone 3-digit number (e.g. "V221", "Kapal 222")
+    const any3 = withoutDate.match(/(?:^|\D)(\d{3})(?:\D|$)/);
+    if (any3) return any3[1];
+
+    // Fallback: first digit sequence (e.g. "85", "1205")
+    const anyDigits = withoutDate.match(/(\d+)/);
+    if (anyDigits) return anyDigits[1];
+
+    // Final fallback: sanitized ship name
+    return sanitizeDownloadFileName(base, 'Kapal');
+}
+
+export function buildShipExportFileName(namaFile, date = new Date()) {
+    return `${formatDotDate(date)}-${extractShipNumber(namaFile)}船照片登记表.xlsx`;
+}
+
 export function sanitizeDownloadFileName(rawName, fallback = 'Data') {
     const cleaned = String(rawName || '')
         .replace(/\.xlsx?$/i, '')
@@ -424,8 +458,7 @@ export async function exportShipWorkbook(namaFile, shipData) {
 
     const buffer = await workbook.xlsx.writeBuffer();
     const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    const safeShipName = sanitizeDownloadFileName(namaFile, 'Kapal');
-    saveAs(blob, `Laporan_Kapal_${safeShipName}.xlsx`);
+    saveAs(blob, buildShipExportFileName(namaFile));
 }
 
 export async function exportContainerWorkbook(namaFile, containerId, containerData) {
