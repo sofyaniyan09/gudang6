@@ -191,6 +191,7 @@ async function buildInspectionWorksheet(
 ) {
     const sheet = workbook.addWorksheet(sheetName);
 
+    const MIN_PHOTO_COLUMNS = 7;
     let maxPhotos = 0;
     const parsedPhotosList = [];
     for (const row of items) {
@@ -198,7 +199,7 @@ async function buildInspectionWorksheet(
         parsedPhotosList.push(urls);
         if (urls.length > maxPhotos) maxPhotos = urls.length;
     }
-    if (maxPhotos === 0) maxPhotos = 1;
+    if (maxPhotos < MIN_PHOTO_COLUMNS) maxPhotos = MIN_PHOTO_COLUMNS;
 
     const columns = [
         { header: 'No.\n序号', key: 'no', width: 8 },
